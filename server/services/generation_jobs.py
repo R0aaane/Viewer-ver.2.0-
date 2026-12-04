@@ -66,7 +66,7 @@ class GenerationJobs:
         self.gpu.release()
         self.http.close()
 
-    def create(self, key, preset, parameters):
+    def create(self, key, preset, parameters, *, on_created=None):
         payload = json.dumps([preset, parameters], sort_keys=True, allow_nan=False)
         digest = hashlib.sha256(payload.encode()).hexdigest()
         with closing(self.library.connect()) as db, db:
@@ -75,6 +75,8 @@ class GenerationJobs:
             if existing:
                 if existing["request_hash"] != digest:
                     raise JobConflict("Idempotency-Key was already used with different settings")
+                if on_created is not None:
+                    on_created(db, existing["id"])
                 return self._public(existing)
             graph = self.presets.build(preset, parameters)
             identifier = str(uuid.uuid4())
@@ -83,6 +85,8 @@ class GenerationJobs:
                 (id,request_key,request_hash,preset,workflow,state,created,updated)
                 VALUES (?,?,?,?,?,'queued',?,?)""",
                 (identifier, key, digest, preset, json.dumps(graph, allow_nan=False), now, now))
+            if on_created is not None:
+                on_created(db, identifier)
         self.wake.set()
         return self.get(identifier)
 
@@ -218,7 +222,11 @@ class GenerationJobs:
                     self._update(identifier, error="画像解析がGPUを使用中です。完了後に生成を開始します")
                     return
                 try:
-                    unload_ollama(self.http, os.getenv('MEDIA_SERVER_OLLAMA_URL', 'http://127.0.0.1:11434'))
+                    ollama_url = os.getenv('MEDIA_SERVER_OLLAMA_URL', 'http://127.0.0.1:11434')
+                    unload_ollama(self.http, ollama_url)
+                    custom_models = {os.getenv('MEDIA_SERVER_GENERATION_CHAT_MODEL'), os.getenv('MEDIA_SERVER_IMAGE_PROMPT_MODEL')}
+                    for model in custom_models - {None, '', 'qwen3-vl:8b', 'qwen3-vl:8b-instruct'}:
+                        unload_ollama(self.http, ollama_url, model)
                 except (requests.RequestException, OSError):
                     self._update(identifier, error='QwenのVRAM解放を確認できません。Ollamaの応答・モデル状態を確認してください。生成は待機しています')
                     return

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from server.repositories.sqlite_store import SqliteStore
-from server.services.metadata_store import MetadataStore, build_media_id
+from server.services.metadata_store import MetadataStore, SearchQuery, build_media_id
 
 
 class MetadataStoreTagSyncTest(unittest.TestCase):
@@ -23,11 +23,11 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
         self.media_id_1 = self._insert_media('sample-1.jpg')
         self.media_id_2 = self._insert_media('sample-2.jpg')
 
-    def _insert_media(self, file_name: str) -> str:
+    def _insert_media(self, file_name: str, *, kind: str = 'image') -> str:
         target = self.library_dir / file_name
         target.write_bytes(b'test')
         media_id = build_media_id(
-            kind='image',
+            kind=kind,
             full_path=str(target),
             folder_raw=str(self.library_dir),
             display_name=file_name,
@@ -42,8 +42,8 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
                 'display_name': file_name,
                 'full_path': str(target),
                 'normalized_full_path': str(target).replace('/', '\\').casefold(),
-                'kind': 'image',
-                'mime_type': 'image/jpeg',
+                'kind': kind,
+                'mime_type': 'application/pdf' if kind == 'pdf' else 'image/jpeg',
                 'size_bytes': 4,
                 'modified_at': None,
                 'modified_epoch_ms': 1,
@@ -64,6 +64,24 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
             (str(tag['category']), str(tag['name']))
             for tag in self.sqlite.list_tag_master()
         }
+
+    def test_exact_kind_search_paginates_pdfs_and_includes_page_tags(self) -> None:
+        first = self._insert_media('a.pdf', kind='pdf')
+        second = self._insert_media('z.pdf', kind='pdf')
+        self.store.add_tags_to_media(second, [{'category': 'series', 'name': 'Example'}])
+        folder = str(self.library_dir)
+
+        items, total = self.store.search_media(SearchQuery(
+            media_type='pdf', kind='pdf', folder_raw=folder, limit=1, offset=1, include_tags=True,
+        ))
+        self.assertEqual(total, 2)
+        self.assertEqual([item['mediaId'] for item in items], [second])
+        self.assertEqual([tag['name'] for tag in items[0]['tags']], ['Example'])
+
+        items, total = self.store.search_media(SearchQuery(kind='pdf', offset=2))
+        self.assertEqual((items, total), ([], 2))
+        items, total = self.store.search_media(SearchQuery(kind='pdf', name='a.pdf'))
+        self.assertEqual((items[0]['mediaId'], total), (first, 1))
 
     def test_creates_new_tag_when_host_has_no_match(self) -> None:
         self.store.add_tags_to_media(

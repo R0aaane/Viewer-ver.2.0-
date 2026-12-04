@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,7 @@ import '../models/folder.dart';
 import '../models/mediaItem.dart';
 import '../models/reader_position.dart';
 import '../repository/mediaRepository.dart';
+import '../repository/generation_chat_repository.dart';
 
 import '../database/tag_service.dart';
 import '../models/tag.dart';
@@ -23,6 +25,7 @@ import 'widgets/scene_ui.dart';
 import 'widgets/inspector_pane.dart';
 import 'rename_item_dialog.dart';
 import 'image_prompt_page.dart';
+import 'generation_chat_page.dart';
 import 'TagResults.dart';
 
 part 'image_detail_page.dart';

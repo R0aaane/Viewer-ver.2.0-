@@ -6,6 +6,7 @@ import 'dart:async';
 import '../repository/generated_media_repository.dart';
 import 'widgets/scene_ui.dart';
 import 'generation_jobs_page.dart';
+import 'generation_chat_page.dart';
 import 'image_prompt_page.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -25,8 +26,10 @@ class GeneratedGalleryPage extends StatefulWidget {
   final Future<void> Function()? reconnectLibrary;
   final Future<void> Function(List<String>)? sendToHost;
   final Future<void> Function()? reconnect;
+  final Future<List<String>> Function()? loadGenerationArtists;
+  final bool localGenerationChat;
 
-  const GeneratedGalleryPage({super.key, required this.baseUrl, this.token, this.sendToHost, this.reconnect, this.libraryLabel, this.reconnectLibrary, this.viewHostImages, this.createImages, this.checkComfy});
+  const GeneratedGalleryPage({super.key, required this.baseUrl, this.token, this.sendToHost, this.reconnect, this.libraryLabel, this.reconnectLibrary, this.viewHostImages, this.createImages, this.checkComfy, this.loadGenerationArtists, this.localGenerationChat = false});
 
   @override
   State<GeneratedGalleryPage> createState() => _GeneratedGalleryPageState();
@@ -94,6 +97,15 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
       final create = widget.createImages;
       if (create != null) {
         await create();
+      } else if (widget.localGenerationChat) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => GenerationChatPage(
+            token: widget.token,
+            loadArtists: widget.loadGenerationArtists,
+            viewImages: widget.viewHostImages,
+          )),
+        );
       } else {
         await widget.reconnect?.call();
         if (!mounted) return;

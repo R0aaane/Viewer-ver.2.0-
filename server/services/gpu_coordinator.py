@@ -1,9 +1,11 @@
 """Cross-process GPU handoff. Owner marker also gates direct ComfyUI submissions."""
 import json
 import os
+import socket
 import sqlite3
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -42,19 +44,24 @@ class GpuLease:
             self.db.rollback(); self.db.close(); self.db = None
 
 
+def _listener_refused(url):
+    parsed = urlsplit(url)
+    try:
+        # Windows loopback can take about two seconds to return WSAECONNREFUSED.
+        with socket.create_connection((parsed.hostname, parsed.port or 80), timeout=3):
+            return False
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
+
+
 def unload_ollama(http, url='http://127.0.0.1:11434', model=None):
     try:
         models = http.get(url + '/api/ps', timeout=(2, 5))
         models.raise_for_status()
-    except requests.ConnectionError as exc:
-        if isinstance(exc, requests.Timeout): raise
-        # A refused loopback socket has no server/model to unload.
-        import socket
-        from urllib.parse import urlsplit
-        parsed = urlsplit(url)
-        try:
-            with socket.create_connection((parsed.hostname, parsed.port or 80), timeout=1): pass
-        except ConnectionRefusedError: return
+    except requests.ConnectionError:
+        if _listener_refused(url): return
         raise
     targets = [model] if model else ['qwen3-vl:8b', 'qwen3-vl:8b-instruct']
     resident = {m.get('name') for m in models.json().get('models', [])}
@@ -77,14 +84,8 @@ def free_comfy(http, url, progress, timeout=600):
     while True:
         try:
             response = http.get(url + '/queue', timeout=(2, 5)); response.raise_for_status()
-        except requests.ConnectionError as exc:
-            if isinstance(exc, requests.Timeout): raise
-            import socket
-            from urllib.parse import urlsplit
-            parsed = urlsplit(url)
-            try:
-                with socket.create_connection((parsed.hostname, parsed.port or 80), timeout=1): pass
-            except ConnectionRefusedError: return
+        except requests.ConnectionError:
+            if _listener_refused(url): return
             raise
         queue = response.json()
         if not queue.get('queue_running') and not queue.get('queue_pending'): break
@@ -96,11 +97,16 @@ def free_comfy(http, url, progress, timeout=600):
     progress('freeing_comfy')
     response = http.post(url + '/free', json={'unload_models': True, 'free_memory': True}, timeout=(2, 10))
     response.raise_for_status()
-    for _ in range(90):
-        response = http.get(url + '/system_stats', timeout=(2, 5)); response.raise_for_status()
-        devices = [d for d in response.json().get('devices', []) if d.get('type') == 'cuda']
-        guard = http.get(url + '/pdf-viewer/gpu-guard', timeout=(2, 5)); guard.raise_for_status()
-        if guard.json().get('loadedModelCount') == 0 and (not devices or all(d.get('torch_vram_total', 0) <= 256 * 1024 * 1024 for d in devices)):
-            return {'comfyLoadedModelCount': 0, 'comfyFreeBytes': min((d.get('vram_free', 0) for d in devices), default=0)}
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            response = http.get(url + '/system_stats', timeout=(2, 5)); response.raise_for_status()
+            devices = [d for d in response.json().get('devices', []) if d.get('type') == 'cuda']
+            guard = http.get(url + '/pdf-viewer/gpu-guard', timeout=(2, 5)); guard.raise_for_status()
+            if guard.json().get('loadedModelCount') == 0 and (not devices or all(d.get('torch_vram_total', 0) <= 256 * 1024 * 1024 for d in devices)):
+                return {'comfyLoadedModelCount': 0, 'comfyFreeBytes': min((d.get('vram_free', 0) for d in devices), default=0)}
+        except requests.Timeout:
+            # A stats request can time out while ComfyUI is freeing CUDA memory.
+            pass
         time.sleep(.5)
     raise TimeoutError('ComfyUIのモデル解放を確認できません。解析を開始しません')

@@ -221,6 +221,18 @@ class LocalGenerationService {
         /* available */
       }
       final data = configFile.parent.path;
+      Map analysis = const {};
+      try {
+        final file = File(p.join(root.path, 'data', 'local_analysis', 'config.json'));
+        if (await file.exists()) {
+          final decoded = jsonDecode(await file.readAsString());
+          if (decoded is Map) analysis = decoded;
+        }
+      } on FileSystemException {
+        // Analysis settings are optional for manual generation.
+      } on FormatException {
+        // The worker can use its default local Ollama and VLM settings.
+      }
       await Process.start(
         p.join(root.path, '.venv', 'Scripts', 'python.exe'),
         [
@@ -237,6 +249,13 @@ class LocalGenerationService {
         mode: ProcessStartMode.detached,
         environment: {
           'MEDIA_SERVER_ENABLE_GENERATED_RELAY': 'true',
+          'MEDIA_SERVER_ENABLE_GENERATION_CHAT': 'true',
+          'MEDIA_SERVER_OLLAMA_URL': '${analysis['ollamaUrl'] ?? 'http://127.0.0.1:11434'}',
+          'MEDIA_SERVER_IMAGE_PROMPT_MODEL': '${analysis['vlmModel'] ?? 'qwen3-vl:8b-instruct'}',
+          'MEDIA_SERVER_GENERATION_CHAT_MODEL': '${config['chatModel'] ?? analysis['chatModel'] ?? ''}',
+          'MEDIA_SERVER_WD14_DIR': '${analysis['wd14Directory'] ?? ''}',
+          'MEDIA_SERVER_IMAGE_PROMPT_NUM_GPU': '${analysis['numGpu'] is int ? analysis['numGpu'] : -1}',
+          'MEDIA_SERVER_IMAGE_PROMPT_COMFY_URL': comfyUrl.toString(),
           'MEDIA_SERVER_HOST': '127.0.0.1',
           'MEDIA_SERVER_PORT': '18890',
           'MEDIA_SERVER_AUTH_TOKEN': token,

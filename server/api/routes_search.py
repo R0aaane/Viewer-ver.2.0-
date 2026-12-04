@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
@@ -64,6 +65,7 @@ def search_media(
     series: str | None = None,
     character: str | None = None,
     mediaType: str | None = None,
+    kind: Literal["image", "pdf"] | None = None,
     name: str | None = None,
     partial: bool = False,
     includeTags: bool = False,
@@ -84,6 +86,7 @@ def search_media(
             series=series,
             character=character,
             media_type=mediaType,
+            kind=kind,
             name=name,
             partial=partial,
             include_tags=includeTags,
@@ -100,13 +103,18 @@ async def search_hitomi(
     request: Request,
     q: str,
     limit: int = 50,
+    offset: int = 0,
 ) -> HitomiSearchResponse:
     safe_limit = max(1, min(limit, 100))
-    items = await request.app.state.url_download_service.search_hitomi_galleries(
+    safe_offset = max(0, offset)
+    items, total = await request.app.state.url_download_service.search_hitomi_gallery_page(
         query=q,
+        offset=safe_offset,
         limit=safe_limit,
     )
-    return HitomiSearchResponse(items=items, total=len(items), limit=safe_limit)
+    return HitomiSearchResponse(
+        items=items, total=total, limit=safe_limit, offset=safe_offset
+    )
 
 
 @router.get("/hitomi/galleries/{gallery_id}/thumbnail")

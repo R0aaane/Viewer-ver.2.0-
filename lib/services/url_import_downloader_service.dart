@@ -985,7 +985,7 @@ class UrlImportDownloaderService {
       if (_isHitomiNamespacedTerm(term)) {
         continue;
       }
-      throw UrlImportDownloaderException('Hitomi 検索 URL はタグ条件のみ対応しています: $term');
+      throw UrlImportDownloaderException('検索ページの URL はタグ条件のみ対応しています: $term');
     }
   }
 
@@ -1040,7 +1040,7 @@ class UrlImportDownloaderService {
     }
 
     throw UrlImportDownloaderException(
-      'Hitomi 検索 URL の解決に失敗しました: ${lastError ?? 'nozomi unavailable'}',
+      '検索ページの URL の解決に失敗しました: ${lastError ?? 'nozomi unavailable'}',
     );
   }
 

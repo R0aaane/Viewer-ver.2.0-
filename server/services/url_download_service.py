@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from typing import Awaitable, Callable
 
 from server.vendor.kemono_dl.hitomi import parse_hitomi_gg
@@ -37,6 +38,8 @@ _HITOMI_INDEX_HOST = "ltn.gold-usergeneratedcontent.net"
 _HITOMI_GG_URL = f"https://{_HITOMI_INDEX_HOST}/gg.js"
 _HITOMI_SEARCH_CONCURRENCY = 8
 _HITOMI_SEARCH_RESULT_CACHE_SIZE = 500
+_HITOMI_SEARCH_QUERY_CACHE_SIZE = 16
+_HITOMI_SEARCH_QUERY_CACHE_SECONDS = 300
 _HITOMI_THUMBNAIL_CACHE_SIZE = 100
 _HITOMI_GALLERIES_INDEX_DIR = "galleriesindex"
 _HITOMI_INDEX_NODE_SIZE = 464
@@ -250,6 +253,7 @@ class UrlDownloadService:
         self._workdir = str(Path(workdir or Path(__file__).resolve().parents[2]))
         self._module_name = module_name
         self._hitomi_cache_lock = Lock()
+        self._hitomi_search_query_cache: OrderedDict[str, tuple[float, list[int]]] = OrderedDict()
         self._hitomi_search_result_cache: OrderedDict[int, dict[str, object]] = (
             OrderedDict()
         )
@@ -494,28 +498,59 @@ class UrlDownloadService:
         query: str,
         limit: int = 50,
     ) -> list[dict[str, object]]:
-        trimmed = (query or "").strip()
+        items, _ = await self.search_hitomi_gallery_page(query=query, limit=limit)
+        return items
+
+    async def search_hitomi_gallery_page(
+        self,
+        *,
+        query: str,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[dict[str, object]], int]:
+        trimmed = query.strip()
         if not trimmed:
-            return []
-        safe_limit = max(1, min(int(limit or 50), 100))
+            return [], 0
         return await asyncio.to_thread(
             self._search_hitomi_galleries_sync,
             trimmed,
-            safe_limit,
+            max(0, offset),
+            max(1, min(limit, 100)),
         )
 
     def _search_hitomi_galleries_sync(
         self,
         query: str,
+        offset: int,
         limit: int,
-    ) -> list[dict[str, object]]:
-        gallery_ids = self._resolve_hitomi_search_gallery_ids(query)[:limit]
-        if not gallery_ids:
-            return []
+    ) -> tuple[list[dict[str, object]], int]:
+        ids = self._hitomi_search_ids(query)
+        page_ids = ids[offset:offset + limit]
+        if not page_ids:
+            return [], len(ids)
         with ThreadPoolExecutor(
-            max_workers=min(_HITOMI_SEARCH_CONCURRENCY, len(gallery_ids))
+            max_workers=min(_HITOMI_SEARCH_CONCURRENCY, len(page_ids))
         ) as executor:
-            return list(executor.map(self._fetch_hitomi_search_result, gallery_ids))
+            items = list(executor.map(self._fetch_hitomi_search_result, page_ids))
+        return items, len(ids)
+
+    def _hitomi_search_ids(self, query: str) -> list[int]:
+        with self._hitomi_cache_lock:
+            cached = self._hitomi_search_query_cache.get(query)
+            if cached is not None and cached[0] > monotonic():
+                self._hitomi_search_query_cache.move_to_end(query)
+                return cached[1]
+
+        ids = self._resolve_hitomi_search_gallery_ids(query)
+        with self._hitomi_cache_lock:
+            self._hitomi_search_query_cache[query] = (
+                monotonic() + _HITOMI_SEARCH_QUERY_CACHE_SECONDS,
+                ids,
+            )
+            self._hitomi_search_query_cache.move_to_end(query)
+            if len(self._hitomi_search_query_cache) > _HITOMI_SEARCH_QUERY_CACHE_SIZE:
+                self._hitomi_search_query_cache.popitem(last=False)
+        return ids
 
     async def fetch_hitomi_thumbnail(self, gallery_id: int) -> tuple[bytes, str]:
         return await asyncio.to_thread(self._fetch_hitomi_thumbnail_sync, gallery_id)

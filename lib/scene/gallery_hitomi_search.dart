@@ -15,33 +15,32 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
   }
 
   Future<void> _runHitomiSearch() async {
-    final query = _hitomiSearchCtrl.text.trim();
-    if (query.isEmpty) {
-      setState(() {
-        _hitomiSearchResults = const <HitomiSearchResult>[];
-        _hitomiSearchPageIndex = 0;
-        _hitomiSearchTotal = 0;
-        _hitomiSearchErrorMessage = null;
-      });
-      return;
-    }
+    final query = hitomiQueryWithOrdering(
+      _hitomiSearchCtrl.text,
+      _hitomiOrderingQuery,
+    );
+    _hitomiSearchFocusNode.unfocus();
     final loadVersion = ++_hitomiSearchLoadVersion;
     setState(() {
-      _hitomiSearching = true;
+      _hitomiSubmittedQuery = query;
+      _hitomiSearching = query.isNotEmpty;
       _hitomiSearchErrorMessage = null;
       _hitomiSearchPageIndex = 0;
       _hitomiSearchTotal = 0;
+      _hitomiSearchResults = const <HitomiSearchResult>[];
       _hitomiImportedGalleryIds = <int>{};
       _hitomiImportedTitleKeys = <String>{};
       _hitomiSelectedGalleryIds = <int>{};
       _hitomiSelectedResultsByGalleryId = <int, HitomiSearchResult>{};
     });
 
-    await _loadHitomiSearchPage(0, loadVersion: loadVersion);
+    if (query.isNotEmpty) {
+      await _loadHitomiSearchPage(0, loadVersion: loadVersion);
+    }
   }
 
   Future<void> _loadHitomiSearchPage(int pageIndex, {int? loadVersion}) async {
-    final query = _hitomiSearchCtrl.text.trim();
+    final query = _hitomiSubmittedQuery;
     if (query.isEmpty) return;
     final version = loadVersion ?? ++_hitomiSearchLoadVersion;
     if (loadVersion == null) {
@@ -69,7 +68,6 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
       if (!mounted || version != _hitomiSearchLoadVersion) return;
       setState(() {
         _hitomiSearching = false;
-        _hitomiSearchResults = const <HitomiSearchResult>[];
         _hitomiSearchErrorMessage = '$error';
       });
     }
@@ -81,18 +79,37 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Row(
-            children: [
-              Expanded(child: _buildHitomiSearchField()),
-              const SizedBox(width: 8),
-              _buildHitomiOrderingDropdown(),
-              const SizedBox(width: 8),
-              FilledButton.icon(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final field = _buildHitomiSearchField();
+              final ordering = _buildHitomiOrderingDropdown();
+              final search = FilledButton.icon(
                 onPressed: _hitomiSearching ? null : _runHitomiSearch,
                 icon: const Icon(Icons.search),
                 label: const Text('検索'),
-              ),
-            ],
+              );
+              if (constraints.maxWidth < 620) {
+                return Column(
+                  children: [
+                    field,
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [ordering, search],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: field),
+                  const SizedBox(width: 8),
+                  ordering,
+                  const SizedBox(width: 8),
+                  search,
+                ],
+              );
+            },
           ),
         ),
         if (_hitomiSearching) const LinearProgressIndicator(),
@@ -161,255 +178,67 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
   }
 
   Widget _buildHitomiSearchField() {
-    return RawAutocomplete<_HitomiSearchOption>(
-      textEditingController: _hitomiSearchCtrl,
+    return HitomiSearchField<_HitomiSearchOption>(
+      controller: _hitomiSearchCtrl,
       focusNode: _hitomiSearchFocusNode,
-      displayStringForOption: (option) => option.query,
-      optionsBuilder: (value) => _hitomiSuggestionsFor(value.text),
-      onSelected: (_) {},
-      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-        return TextField(
-          controller: controller,
-          focusNode: focusNode,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            labelText: 'Hitomi 検索',
-            hintText: 'group:yoppu language:japanese',
-            border: OutlineInputBorder(),
-          ),
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _runHitomiSearch(),
-        );
-      },
-      optionsViewBuilder: (context, onSelected, options) {
-        final values = options.toList(growable: false);
-        return Align(
-          alignment: Alignment.topLeft,
-          child: Material(
-            elevation: 6,
-            borderRadius: BorderRadius.circular(8),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 280),
-              child: ListView.builder(
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                itemCount: values.length,
-                itemBuilder: (context, index) {
-                  final option = values[index];
-                  return ListTile(
-                    dense: true,
-                    leading: Icon(
-                      _hitomiSuggestionIcon(option.query),
-                      size: 20,
-                    ),
-                    title: Text(option.label),
-                    subtitle: option.namespace == null
-                        ? null
-                        : Text('(${option.namespace})'),
-                    trailing: option.count == null
-                        ? null
-                        : Text('${option.count}'),
-                    onTap: () => _replaceHitomiCurrentToken(option.query),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-      },
+      suggestions: _hitomiSuggestionsFor,
+      queryFor: (option) => option.query,
+      labelFor: (option) => option.label,
+      iconFor: (option) => _hitomiSuggestionIcon(option.query),
+      namespaceFor: (option) => option.namespace,
+      countFor: (option) => option.count,
+      onSearch: _runHitomiSearch,
     );
   }
 
   Widget _buildHitomiSearchResults() {
-    if (_hitomiSearchErrorMessage != null) {
+    final error = _hitomiSearchErrorMessage;
+    if (_hitomiSearchResults.isEmpty) {
+      if (_hitomiSearching) {
+        return const Center(child: Text('検索結果を読み込み中…'));
+      }
+      if (error != null) {
+        return _buildHitomiSearchMessage(
+          icon: Icons.error_outline,
+          message: error,
+        );
+      }
       return _buildHitomiSearchMessage(
-        icon: Icons.error_outline,
-        message: _hitomiSearchErrorMessage!,
+        icon: Icons.search,
+        message: _hitomiSubmittedQuery.isEmpty
+            ? '検索タグを入力してください。'
+            : '条件に一致する作品がありませんでした。',
       );
     }
-    if (_hitomiSearchResults.isEmpty) {
-      return const _HitomiSearchEmptyState();
-    }
-    final totalPages = _hitomiSearchTotalPages(_hitomiSearchTotal);
-    final clamped = _hitomiSearchPageIndex.clamp(0, totalPages - 1).toInt();
-    final start = clamped * _GalleryGridPageState._hitomiSearchPageSize;
-    final end = start + _hitomiSearchResults.length;
-    return CustomScrollView(
-      // Avoid preparing off-screen network thumbnails while the user scrolls.
-      cacheExtent: 0,
-      slivers: [
-        if (totalPages > 1)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            sliver: SliverToBoxAdapter(
-              child: _buildHitomiSearchPager(
-                currentPage: clamped,
-                totalPages: totalPages,
-                start: start + 1,
-                end: end,
-                total: _hitomiSearchTotal,
-              ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HitomiSearchPager(
+            page: _hitomiSearchPageIndex,
+            pageSize: _GalleryGridPageState._hitomiSearchPageSize,
+            itemCount: _hitomiSearchResults.length,
+            total: _hitomiSearchTotal,
+            onPageChanged: _hitomiSearching ? null : _loadHitomiSearchPage,
+          ),
+          if (error != null)
+            Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          Expanded(
+            child: ListView.separated(
+              key: ValueKey<int>(_hitomiSearchPageIndex),
+              cacheExtent: 0,
+              padding: const EdgeInsets.only(bottom: 16),
+              itemCount: _hitomiSearchResults.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (_, index) =>
+                  _buildHitomiResultCard(_hitomiSearchResults[index]),
             ),
           ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Column(
-                  children: [
-                    _buildHitomiResultCard(_hitomiSearchResults[index]),
-                    const Divider(),
-                  ],
-                ),
-              ),
-              childCount: _hitomiSearchResults.length,
-            ),
-          ),
-        ),
-        if (totalPages > 1)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            sliver: SliverToBoxAdapter(
-              child: _buildHitomiSearchPager(
-                currentPage: clamped,
-                totalPages: totalPages,
-                start: start + 1,
-                end: end,
-                total: _hitomiSearchTotal,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  int _hitomiSearchTotalPages(int total) {
-    if (total <= 0) return 1;
-    return (total + _GalleryGridPageState._hitomiSearchPageSize - 1) ~/
-        _GalleryGridPageState._hitomiSearchPageSize;
-  }
-
-  Widget _buildHitomiSearchPager({
-    required int currentPage,
-    required int totalPages,
-    required int start,
-    required int end,
-    required int total,
-  }) {
-    final pageItems = _hitomiSearchPagerItems(currentPage, totalPages);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text('$start-$end / $total'),
-        const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            _buildHitomiPagerCircle(
-              icon: Icons.chevron_left,
-              tooltip: '前のページ',
-              onTap: currentPage <= 0
-                  ? null
-                  : () => _loadHitomiSearchPage(currentPage - 1),
-            ),
-            for (final page in pageItems)
-              page == null
-                  ? const SizedBox(width: 36, child: Center(child: Text('…')))
-                  : _buildHitomiPagerCircle(
-                      label: '${page + 1}',
-                      selected: page == currentPage,
-                      tooltip: '${page + 1} ページ',
-                      onTap: page == currentPage
-                          ? null
-                          : () => _loadHitomiSearchPage(page),
-                    ),
-            _buildHitomiPagerCircle(
-              icon: Icons.chevron_right,
-              tooltip: '次のページ',
-              onTap: currentPage >= totalPages - 1
-                  ? null
-                  : () => _loadHitomiSearchPage(currentPage + 1),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  List<int?> _hitomiSearchPagerItems(int currentPage, int totalPages) {
-    if (totalPages <= 7) {
-      return List<int?>.generate(totalPages, (index) => index);
-    }
-    final pages = <int>{
-      0,
-      1,
-      currentPage - 1,
-      currentPage,
-      currentPage + 1,
-      totalPages - 2,
-      totalPages - 1,
-    }.where((page) => page >= 0 && page < totalPages).toList()..sort();
-    final items = <int?>[];
-    for (final page in pages) {
-      if (items.isNotEmpty) {
-        final previous = items.last!;
-        if (page - previous > 1) items.add(null);
-      }
-      items.add(page);
-    }
-    return items;
-  }
-
-  Widget _buildHitomiPagerCircle({
-    String? label,
-    IconData? icon,
-    required String tooltip,
-    required VoidCallback? onTap,
-    bool selected = false,
-  }) {
-    final theme = Theme.of(context);
-    final background = selected
-        ? theme.colorScheme.primary
-        : theme.colorScheme.surfaceContainerHighest;
-    final foreground = selected
-        ? theme.colorScheme.onPrimary
-        : theme.colorScheme.onSurface;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: background,
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Center(
-              child: icon == null
-                  ? Text(
-                      label!,
-                      style: TextStyle(
-                        color: onTap == null && !selected
-                            ? foreground.withValues(alpha: 0.38)
-                            : foreground,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    )
-                  : Icon(
-                      icon,
-                      color: onTap == null
-                          ? foreground.withValues(alpha: 0.38)
-                          : foreground,
-                    ),
-            ),
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -437,32 +266,19 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     final theme = Theme.of(context);
     final imported = _isHitomiResultImported(result);
     final selected = _hitomiSelectedGalleryIds.contains(result.galleryId);
-    return Material(
-      color: Colors.transparent,
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openHitomiResult(result),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 560;
+            final stackDetails = constraints.maxWidth < 300;
             final thumbnail = SizedBox(
-              width: compact ? 128 : 144,
-              height: compact ? 184 : 204,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _buildHitomiThumbnail(result),
-                  if (imported)
-                    const Positioned(
-                      top: 8,
-                      left: 8,
-                      child: Chip(
-                        visualDensity: VisualDensity.compact,
-                        avatar: Icon(Icons.check_circle, size: 18),
-                        label: Text('取り込み済み'),
-                      ),
-                    ),
-                ],
-              ),
+              width: compact ? 88 : 144,
+              height: compact ? 124 : 204,
+              child: _buildHitomiThumbnail(result),
             );
             final details = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -481,7 +297,7 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.white70,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -512,7 +328,10 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
                       onPressed: _currentFolderRaw == null || imported
                           ? null
                           : () => _importHitomiResult(result),
-                      icon: const Icon(Icons.download_outlined, size: 18),
+                      icon: Icon(
+                        imported ? Icons.check_circle : Icons.download_outlined,
+                        size: 18,
+                      ),
                       label: Text(imported ? '取り込み済み' : '取り込み'),
                     ),
                   ],
@@ -520,8 +339,8 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
               ],
             );
             return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: compact
+              padding: const EdgeInsets.all(12),
+              child: stackDetails
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -751,9 +570,10 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
         .replaceAll(RegExp(r'[\s_\-]+'), ' ');
   }
 
-  Iterable<_HitomiSearchOption> _hitomiSuggestionsFor(String raw) {
-    final token = _hitomiCurrentToken(raw).toLowerCase();
-    if (token.isEmpty) {
+  Future<Iterable<_HitomiSearchOption>> _hitomiSuggestionsFor(
+    String token,
+  ) async {
+    if (isHitomiOrderingTerm(token)) {
       return const <_HitomiSearchOption>[];
     }
     final dynamicCounts = <String, int>{};
@@ -797,7 +617,7 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     )) {
       options[value] = _HitomiSearchOption.staticValue(value);
     }
-    for (final suggestion in _hitomiRemoteSuggestions) {
+    for (final suggestion in await _hitomiRemoteSuggestionsFor(token)) {
       if (!_hitomiSuggestionMatches(suggestion.query, token)) {
         continue;
       }
@@ -814,42 +634,20 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     return options.values.take(20);
   }
 
-  void _handleHitomiSearchTextChanged() {
-    final token = _hitomiCurrentToken(_hitomiSearchCtrl.text).toLowerCase();
-    if (token.isEmpty || token.endsWith(':') || _isHitomiOrderingTerm(token)) {
-      _hitomiSuggestionDebounce?.cancel();
-      if (_hitomiRemoteSuggestions.isNotEmpty) {
-        _setHitomiRemoteSuggestions(const <HitomiSearchSuggestion>[]);
-      }
-      return;
-    }
+  Future<List<HitomiSearchSuggestion>> _hitomiRemoteSuggestionsFor(
+    String token,
+  ) async {
+    if (token.endsWith(':')) return const [];
     final cacheKey = token.replaceAll('_', ' ');
     final cached = _hitomiSuggestionCache[cacheKey];
-    if (cached != null) {
-      if (_hitomiRemoteSuggestions != cached) {
-        _setHitomiRemoteSuggestions(cached);
-      }
-      return;
-    }
-    _hitomiSuggestionDebounce?.cancel();
-    final loadVersion = ++_hitomiSuggestionLoadVersion;
-    _hitomiSuggestionDebounce = Timer(const Duration(milliseconds: 180), () {
-      unawaited(_loadHitomiRemoteSuggestions(cacheKey, token, loadVersion));
-    });
-  }
-
-  Future<void> _loadHitomiRemoteSuggestions(
-    String cacheKey,
-    String token,
-    int loadVersion,
-  ) async {
+    if (cached != null) return cached;
+    final text = _hitomiSearchCtrl.text;
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    if (!mounted || _hitomiSearchCtrl.text != text) return const [];
     final suggestions = await _urlImportDownloaderService
         .searchHitomiSuggestions(token);
     _hitomiSuggestionCache[cacheKey] = suggestions;
-    if (!mounted || loadVersion != _hitomiSuggestionLoadVersion) {
-      return;
-    }
-    _setHitomiRemoteSuggestions(suggestions);
+    return suggestions;
   }
 
   bool _hitomiSuggestionMatches(String value, String token) {
@@ -867,36 +665,6 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     return lower.substring(namespace.length + 1).contains(query);
   }
 
-  String _hitomiCurrentToken(String raw) {
-    final selection = _hitomiSearchCtrl.selection;
-    final cursor = selection.isValid ? selection.baseOffset : raw.length;
-    final safeCursor = cursor.clamp(0, raw.length).toInt();
-    final prefix = raw.substring(0, safeCursor);
-    final start = prefix.lastIndexOf(RegExp(r'\s'));
-    return raw.substring(start < 0 ? 0 : start + 1, safeCursor);
-  }
-
-  void _replaceHitomiCurrentToken(String option) {
-    final text = _hitomiSearchCtrl.text;
-    final selection = _hitomiSearchCtrl.selection;
-    final cursor = selection.isValid ? selection.baseOffset : text.length;
-    final safeCursor = cursor.clamp(0, text.length).toInt();
-    final beforeCursor = text.substring(0, safeCursor);
-    final start = beforeCursor.lastIndexOf(RegExp(r'\s'));
-    final tokenStart = start < 0 ? 0 : start + 1;
-    var end = safeCursor;
-    while (end < text.length && !RegExp(r'\s').hasMatch(text[end])) {
-      end += 1;
-    }
-    final nextText =
-        '${text.substring(0, tokenStart)}$option ${text.substring(end)}';
-    final nextCursor = tokenStart + option.length + 1;
-    _hitomiSearchCtrl.value = TextEditingValue(
-      text: nextText,
-      selection: TextSelection.collapsed(offset: nextCursor),
-    );
-  }
-
   void _appendHitomiSearchTerm(String term) {
     final text = _hitomiSearchCtrl.text.trim();
     final terms = text.isEmpty
@@ -905,7 +673,7 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     if (terms.contains(term)) {
       return;
     }
-    final nextText = <String>[...terms, term].join(' ');
+    final nextText = '${<String>[...terms, term].join(' ')} ';
     _hitomiSearchCtrl.value = TextEditingValue(
       text: nextText,
       selection: TextSelection.collapsed(offset: nextText.length),
@@ -913,39 +681,30 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
   }
 
   String _selectedHitomiOrderingQuery() {
-    final lower = _hitomiSearchCtrl.text.toLowerCase();
+    final termsInField = _hitomiSearchCtrl.text.toLowerCase().split(
+      RegExp(r'\s+'),
+    );
     for (final option in _hitomiOrderingOptions) {
       final terms = option.query.split(RegExp(r'\s+'));
-      if (terms.every(lower.contains)) {
+      if (terms.every(termsInField.contains)) {
         return option.query;
       }
     }
-    return _hitomiOrderingOptions.first.query;
+    return _hitomiOrderingQuery;
   }
 
   void _setHitomiOrderingQuery(String orderingQuery) {
     final terms = _hitomiSearchCtrl.text
         .trim()
         .split(RegExp(r'\s+'))
-        .where((term) => term.isNotEmpty && !_isHitomiOrderingTerm(term))
+        .where((term) => term.isNotEmpty && !isHitomiOrderingTerm(term))
         .toList(growable: false);
-    final nextText = <String>[orderingQuery, ...terms].join(' ').trim();
+    setState(() => _hitomiOrderingQuery = orderingQuery);
+    final nextText = terms.join(' ');
     _hitomiSearchCtrl.value = TextEditingValue(
       text: nextText,
       selection: TextSelection.collapsed(offset: nextText.length),
     );
-  }
-
-  bool _isHitomiOrderingTerm(String term) {
-    final key = term.split(':').first.toLowerCase();
-    return key == 'sortby' ||
-        key == 'orderby' ||
-        key == 'sortbykey' ||
-        key == 'orderbykey' ||
-        key == 'sortkey' ||
-        key == 'orderkey' ||
-        key == 'sortbydirection' ||
-        key == 'orderbydirection';
   }
 
   IconData _hitomiSuggestionIcon(String value) {
@@ -1193,20 +952,6 @@ class _HitomiThumbnailImageState extends State<_HitomiThumbnailImage> {
                 return const Icon(Icons.image_not_supported_outlined);
               },
             ),
-    );
-  }
-}
-
-class _HitomiSearchEmptyState extends StatelessWidget {
-  const _HitomiSearchEmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('Hitomi の検索条件を入力してください。'),
-      ),
     );
   }
 }

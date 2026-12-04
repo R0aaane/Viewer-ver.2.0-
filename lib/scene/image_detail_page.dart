@@ -6,7 +6,7 @@ enum ReaderFitMode { vertical, horizontal, contain }
 
 enum _ReadingDirection { rightToLeft, leftToRight }
 
-enum _DetailMenuAction { delete, deletePdfPage, analyzeImage, favorite, bookmark, fullscreen }
+enum _DetailMenuAction { delete, deletePdfPage, analyzeImage, referenceGeneration, favorite, bookmark, fullscreen }
 
 enum _TagSuggestionTab { recommended, recent, all }
 

@@ -29,13 +29,17 @@ Future<void> bootstrapApp() async {
   configureGlobalErrorHandling();
 
   // Fetch/register fonts alongside preferences, before the first app frame.
-  final fontsReady = loadWebJapaneseFonts().then(
-    (_) => true,
-    onError: (Object error, StackTrace stack) {
-      debugPrint('[WebBootstrap] Bundled font unavailable; using fallback: $error');
-      return false;
-    },
-  );
+  final fontsReady = loadWebJapaneseFonts()
+      .timeout(const Duration(seconds: 4))
+      .then(
+        (_) => true,
+        onError: (Object error, StackTrace stack) {
+          debugPrint(
+            '[WebBootstrap] Bundled font unavailable; using fallback: $error',
+          );
+          return false;
+        },
+      );
 
   final settingsService = AppSettingsService();
   MetadataSettings settings = const MetadataSettings();

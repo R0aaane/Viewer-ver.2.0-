@@ -6,7 +6,9 @@ from pathlib import Path, PurePosixPath
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import PlainTextResponse, Response
 
 
@@ -45,7 +47,7 @@ NO_CACHE_WEB_FILES: frozenset[str] = frozenset(
     }
 )
 
-NO_CACHE_HEADER_VALUE = "no-cache, no-store, must-revalidate"
+NO_CACHE_HEADER_VALUE = "no-cache"
 
 
 class SpaStaticFiles(StaticFiles):
@@ -68,6 +70,14 @@ class SpaStaticFiles(StaticFiles):
             )
         )
         self._fallback_document = fallback_document
+        self._gzip = GZipMiddleware(super().__call__, minimum_size=1024, compresslevel=3)
+
+    async def __call__(self, scope, receive, send) -> None:
+        path = scope.get("path", "")
+        if path.endswith(".js") and "range" not in Headers(scope=scope):
+            await self._gzip(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
 
     def _path_name(self, raw_path: str) -> str:
         return PurePosixPath(raw_path.lstrip("/")).name
@@ -93,9 +103,14 @@ class SpaStaticFiles(StaticFiles):
         served_name = self._path_name(served_path)
         if raw_path in {"", "/"} or served_name in NO_CACHE_WEB_FILES:
             response.headers["Cache-Control"] = NO_CACHE_HEADER_VALUE
-            response.headers["Pragma"] = "no-cache"
-            response.headers["Expires"] = "0"
-            response.headers["Clear-Site-Data"] = '"cache"'
+        elif raw_path.startswith("/assets/assets/fonts/") and raw_path.endswith(".woff2"):
+            response.headers["Cache-Control"] = "private, no-cache"
+        if served_name.endswith(".js"):
+            if response.status_code in {206, 304}:
+                response.headers["Vary"] = "Accept-Encoding"
+            if response.status_code != 206 and "etag" in response.headers:
+                # Compressed and uncompressed responses share the file validator.
+                response.headers["ETag"] = "W/" + response.headers["ETag"]
         return response
 
     async def get_response(self, path: str, scope) -> Response:

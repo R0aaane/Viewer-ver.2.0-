@@ -38,10 +38,12 @@ import '../repository/mediaRepository.dart';
 import '../repository/generated_media_repository.dart';
 import '../widgets/controller_focusable.dart';
 import '../widgets/gallery_tag_picker.dart';
+import '../widgets/hitomi_search_controls.dart';
 
 import 'artistTagIndex.dart';
 import 'detailImage.dart';
 import 'generated_gallery_page.dart';
+import 'generation_chat_page.dart';
 import 'metadata_settings_dialog.dart';
 import 'rename_item_dialog.dart';
 import 'TagResults.dart';
@@ -83,11 +85,12 @@ class GalleryGridPage extends StatefulWidget {
 class _GalleryGridPageState extends State<GalleryGridPage> {
   bool _startingLocalGeneration = false;
 
-  Future<void> _openLocalGeneration({bool showError = true}) async {
-    if (_startingLocalGeneration) {
-      if (!showError) throw StateError('このPCの生成ライブラリはすでに開いています。');
-      return;
-    }
+  Future<List<String>> _generationArtists() async =>
+      (await widget.tagService.listTagsByCategory(TagCategory.artist))
+          .map((tag) => tag.name).toSet().toList();
+
+  Future<void> _openLocalGeneration() async {
+    if (_startingLocalGeneration) return;
     setState(() => _startingLocalGeneration = true);
     try {
       final service = LocalGenerationService.instance;
@@ -95,6 +98,8 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => GeneratedGalleryPage(
         libraryLabel: 'このPC・送信状況',
+        localGenerationChat: true,
+        loadGenerationArtists: _generationArtists,
         checkComfy: service.isComfyAvailable,
         viewHostImages: widget.repo.isRemoteMode ? () { unawaited(_onHomeMenuSelected(_HomeMenuAction.generatedGallery)); } : null,
         reconnectLibrary: () async { await service.start(requireComfy: false); },
@@ -134,7 +139,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
         } : null,
       )));
     } catch (error) {
-      if (!showError) rethrow;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('画像生成を開けません: $error')));
@@ -226,13 +230,10 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   final TextEditingController _homeSearchCtrl = TextEditingController();
   final FocusNode _homeSearchFocusNode = FocusNode();
   final TextEditingController _hitomiSearchCtrl = TextEditingController(
-    text: 'orderby:popular orderbykey:week language:japanese',
+    text: 'language:japanese',
   );
   final FocusNode _hitomiSearchFocusNode = FocusNode();
-  Timer? _hitomiSuggestionDebounce;
-  int _hitomiSuggestionLoadVersion = 0;
-  List<HitomiSearchSuggestion> _hitomiRemoteSuggestions =
-      const <HitomiSearchSuggestion>[];
+  String _hitomiOrderingQuery = defaultHitomiSearchOrdering;
   final Map<String, List<HitomiSearchSuggestion>> _hitomiSuggestionCache =
       <String, List<HitomiSearchSuggestion>>{};
   String _homeQuery = '';
@@ -249,6 +250,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   List<HitomiSearchResult> _hitomiSearchResults = const <HitomiSearchResult>[];
   int _hitomiSearchPageIndex = 0;
   int _hitomiSearchTotal = 0;
+  String _hitomiSubmittedQuery = '';
   String? _hitomiSearchErrorMessage;
   int _hitomiSearchLoadVersion = 0;
   bool _hitomiInitialSearchStarted = false;
@@ -446,7 +448,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   void initState() {
     super.initState();
     _searchFocusNode.addListener(_handleGallerySearchFocusChange);
-    _hitomiSearchCtrl.addListener(_handleHitomiSearchTextChanged);
     _loadPrefsAndAutoOpenFolder();
     unawaited(_initializeHostServerAndCheckVersion());
     _bindExternalSharePayloads();
@@ -539,16 +540,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   void _logUiError(String label, Object error, StackTrace stackTrace) {
     debugPrint('[GalleryGridPage][$label] $error');
     debugPrintStack(label: '[GalleryGridPage][$label]', stackTrace: stackTrace);
-  }
-
-  void _setHitomiRemoteSuggestions(List<HitomiSearchSuggestion> suggestions) {
-    if (!mounted) {
-      _hitomiRemoteSuggestions = suggestions;
-      return;
-    }
-    setState(() {
-      _hitomiRemoteSuggestions = suggestions;
-    });
   }
 
   Widget _buildStatusBody({
@@ -1785,7 +1776,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   void dispose() {
     _thumbResumeDebounce?.cancel();
     _homeSearchDebounce?.cancel();
-    _hitomiSuggestionDebounce?.cancel();
     _externalShareSubscription?.cancel();
     _searchFocusNode
       ..removeListener(_handleGallerySearchFocusChange)
@@ -1793,7 +1783,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
     _searchCtrl.dispose();
     _homeSearchCtrl.dispose();
     _homeSearchFocusNode.dispose();
-    _hitomiSearchCtrl.removeListener(_handleHitomiSearchTextChanged);
     _hitomiSearchCtrl.dispose();
     _hitomiSearchFocusNode.dispose();
     super.dispose();
@@ -1902,7 +1891,10 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
         }
         final settings = widget.tagService.settings;
         await Navigator.push(context, MaterialPageRoute(builder: (_) => GeneratedGalleryPage(
-          createImages: Platform.isWindows ? () => _openLocalGeneration(showError: false) : null,
+          createImages: Platform.isWindows ? () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => GenerationChatPage(loadArtists: _generationArtists)),
+          ) : null,
           checkComfy: Platform.isWindows ? LocalGenerationService.instance.isComfyAvailable : null,
           libraryLabel: settings.isHostMode ? 'ホスト' : '接続先ホスト',
           baseUrl: settings.isHostMode ? settings.hostLoopbackApiBaseUrl : settings.remoteApiBaseUrl,
@@ -2212,7 +2204,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
         ),
         NavigationDestination(
           icon: Icon(Icons.manage_search_outlined),
-          label: '外部検索',
+          label: '検索ページ',
         ),
       ],
     );
@@ -2318,7 +2310,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
           ),
           ListTile(
             leading: const Icon(Icons.manage_search_outlined),
-            title: const Text('検索'),
+            title: const Text('検索ページ'),
             selected: _page == _MainPage.hitomiSearch,
             onTap: () {
               _closeSidebar();

@@ -499,11 +499,13 @@ class ThumbnailService:
         return "PNG", "image/png", "png"
 
     def _log_pdf_probe(self, media_id: str, path: str, *, context: str) -> None:
+        if not logger.isEnabledFor(logging.DEBUG):
+            return
         exists = os.path.exists(path)
         is_file = os.path.isfile(path)
         size_bytes = self._safe_file_size(path)
         head_preview = self._safe_file_head(path)
-        logger.info(
+        logger.debug(
             "[thumbnail][%s] media_id=%s path=%s path_repr=%r path_utf8=%s exists=%s is_file=%s size=%s head16=%s",
             context,
             media_id,

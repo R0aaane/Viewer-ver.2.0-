@@ -17,6 +17,7 @@ from server.api.routes_health import router as health_router
 from server.api.routes_generated import router as generated_router
 from server.api.routes_sync import router as sync_router
 from server.api.routes_generation_jobs import router as generation_jobs_router
+from server.api.routes_generation_chat import router as generation_chat_router
 from server.api.routes_host_update import router as host_update_router
 from server.api.routes_media import router as media_router
 from server.api.routes_search import router as search_router
@@ -28,6 +29,8 @@ from server.services.media_index_service import MediaIndexService
 from server.services.generated_library import GeneratedLibrary
 from server.services.generated_relay import GeneratedRelay
 from server.services.generation_jobs import GenerationJobs
+from server.services.generation_chat import GenerationChat
+from server.services.generation_chat_planner import GenerationChatPlanner
 from server.services.device_tokens import DeviceTokens
 from server.services.maintenance import host_lock
 from server.services.host_snapshot_settings import persist_host_settings
@@ -97,6 +100,7 @@ async def lifespan(app: FastAPI):
             app.state.image_prompt = ImagePromptService(
                 settings.data_dir / 'image_prompt',
                 ollama_url=os.getenv('MEDIA_SERVER_OLLAMA_URL', 'http://127.0.0.1:11434'),
+                model=os.getenv('MEDIA_SERVER_IMAGE_PROMPT_MODEL', 'qwen3-vl:8b-instruct'),
                 wd_directory=os.getenv('MEDIA_SERVER_WD14_DIR') or None,
                 gpu_path=Path(os.getenv('MEDIA_SERVER_GPU_LOCK_PATH', settings.data_dir / 'gpu_coordination.sqlite')),
             )
@@ -171,6 +175,19 @@ async def lifespan(app: FastAPI):
                 app.state.generation_jobs = jobs
             except (ValueError, OSError, sqlite3.Error, KeyError, TypeError):
                 logger.exception("Remote generation disabled; check host preset configuration")
+        app.state.generation_chat = None
+        if (os.getenv('MEDIA_SERVER_ENABLE_GENERATION_CHAT') == 'true'
+                and app.state.generation_jobs and app.state.image_prompt):
+            try:
+                planner = GenerationChatPlanner(
+                    app.state.image_prompt, app.state.generation_jobs.url,
+                    os.getenv('MEDIA_SERVER_GENERATION_CHAT_MODEL') or None,
+                )
+                chat = GenerationChat(app.state.generation_jobs, planner)
+                resources.callback(chat.close)
+                app.state.generation_chat = chat
+            except (ValueError, OSError, sqlite3.Error):
+                logger.exception("Generation chat disabled; manual generation remains available")
         try:
             persist_host_settings(settings, generated_library=app.state.generated_library)
         except OSError:
@@ -226,5 +243,6 @@ app.include_router(media_router)
 app.include_router(generated_router)
 app.include_router(sync_router)
 app.include_router(generation_jobs_router)
+app.include_router(generation_chat_router)
 
 mount_web_build(app, web_build_dir, logger=logger)

@@ -166,8 +166,13 @@ Future<void> _loadPdfJsScript() async {
 class WebRemoteException implements Exception {
   final String message;
   final int? statusCode;
+  final bool isThumbnailPlaceholder;
 
-  const WebRemoteException(this.message, {this.statusCode});
+  const WebRemoteException(
+    this.message, {
+    this.statusCode,
+    this.isThumbnailPlaceholder = false,
+  });
 
   @override
   String toString() => message;
@@ -820,6 +825,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
   Future<List<WebRemoteEntry>> search(
     WebSearchQuery query, {
     String? folderRaw,
+    String? kind,
     int limit = 200,
     int offset = 0,
   }) async {
@@ -827,6 +833,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     final tagCacheVersion = _tagCacheVersion;
     final queryParameters = <String, String>{
       if (!query.untagged) 'includeTags': 'true',
+      if (!query.untagged && kind != null) 'kind': kind,
       if (folderRaw != null && folderRaw.trim().isNotEmpty)
         'folderRaw': folderRaw,
       if (!query.untagged && query.q != null && query.q!.isNotEmpty)
@@ -1168,25 +1175,29 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     return result;
   }
 
-  Future<List<WebHitomiSearchResult>> searchHitomiGalleries({
+  Future<({List<WebHitomiSearchResult> items, int total})> searchHitomiGalleryPage({
     required String query,
-    int limit = 50,
+    required int offset,
+    required int limit,
   }) async {
     final json = await _getJson(
       '/hitomi/search',
-      queryParameters: <String, String>{'q': query, 'limit': '$limit'},
+      queryParameters: <String, String>{
+        'q': query,
+        'offset': '$offset',
+        'limit': '$limit',
+      },
     );
-    if (json is! Map<String, dynamic>) {
-      throw const WebRemoteException('Hitomi search response was invalid');
+    if (json is! Map<String, dynamic> ||
+        json['items'] is! List ||
+        json['total'] is! int) {
+      throw const WebRemoteException('検索結果を読み取れませんでした。');
     }
-    final rawItems = json['items'];
-    if (rawItems is! List) {
-      return const <WebHitomiSearchResult>[];
-    }
-    return rawItems
+    final items = (json['items'] as List)
         .whereType<Map>()
         .map(_parseHitomiSearchResult)
         .toList(growable: false);
+    return (items: items, total: json['total'] as int);
   }
 
   Future<Uint8List> fetchHitomiThumbnail(int galleryId) {
@@ -1335,10 +1346,23 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     int? height,
     int? page,
     bool refresh = false,
+  }) => _fetchThumbnail(
+    mediaId, width: width, height: height, page: page, refresh: refresh,
+  );
+
+  Future<Uint8List> _fetchThumbnail(
+    String mediaId, {
+    int? width,
+    int? height,
+    int? page,
+    bool refresh = false,
+    bool allowLocalRender = true,
+    bool retry = true,
   }) async {
     try {
       return await _getBytes(
         '/media/${Uri.encodeComponent(mediaId)}/thumb',
+        retry: retry,
         queryParameters: <String, String>{
           if (width != null) 'width': '$width',
           if (height != null) 'height': '$height',
@@ -1348,7 +1372,8 @@ class WebRemoteApiClient implements PdfPageEditorClient {
         },
       );
     } on WebRemoteException catch (error) {
-      if (page == null || error.statusCode == 401 || error.statusCode == 403) {
+      if (!allowLocalRender || page == null ||
+          !_canFallbackPdfRender(error) || _isPdfPageOutOfRange(error)) {
         rethrow;
       }
       return _renderPdfPageLocally(mediaId, page, width: width);
@@ -1360,9 +1385,11 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     int pageNo, {
     int? width,
     String? format,
+    bool retry = true,
   }) {
     return _getBytes(
       '/media/${Uri.encodeComponent(mediaId)}/page/$pageNo',
+      retry: retry,
       queryParameters: <String, String>{
         if (width != null) 'width': '$width',
         if (format != null && format.trim().isNotEmpty) 'format': format.trim(),
@@ -1398,14 +1425,23 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     return candidates;
   }
 
+  bool _canFallbackPdfRender(WebRemoteException error) {
+    return switch (error.statusCode) {
+      null || 401 || 403 || 408 || 425 || 429 || 502 || 504 => false,
+      503 => error.isThumbnailPlaceholder,
+      _ => true,
+    };
+  }
+
+  bool _isPdfPageOutOfRange(WebRemoteException error) =>
+      error.statusCode == 400 && error.message.toLowerCase().contains('out of range');
+
   Future<Uint8List> fetchRenderedPdfPage(
     String mediaId,
     int pageNo, {
     int? width,
   }) async {
     final widthCandidates = _pdfRenderWidthCandidates(width);
-    WebRemoteException? lastError;
-
     for (final candidateWidth in widthCandidates) {
       try {
         return await fetchPdfPage(
@@ -1413,26 +1449,31 @@ class WebRemoteApiClient implements PdfPageEditorClient {
           pageNo,
           width: candidateWidth,
           format: 'jpg',
+          retry: false,
         );
       } on WebRemoteException catch (error) {
-        lastError = error;
+        if (!_canFallbackPdfRender(error) || _isPdfPageOutOfRange(error)) rethrow;
+        if (error.statusCode == 404 || error.statusCode == 405) break;
       }
     }
 
     for (final candidateWidth in widthCandidates) {
       try {
-        return await fetchThumbnail(
+        return await _fetchThumbnail(
           mediaId,
           width: candidateWidth,
           page: pageNo,
           refresh: true,
+          allowLocalRender: false,
+          retry: false,
         );
       } on WebRemoteException catch (error) {
-        lastError = error;
+        if (!_canFallbackPdfRender(error) || _isPdfPageOutOfRange(error)) rethrow;
+        if (error.statusCode == 404 || error.statusCode == 405) break;
       }
     }
 
-    throw lastError ?? const WebRemoteException('PDF ページ画像の取得に失敗しました');
+    return _renderPdfPageLocally(mediaId, pageNo, width: widthCandidates.first);
   }
 
   Future<Uint8List> _fetchPdfBytesForLocalRender(String mediaId) {
@@ -1777,16 +1818,14 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     String path, {
     Map<String, String>? queryParameters,
     Duration? requestTimeout,
+    bool retry = true,
   }) async {
-    final effectiveTimeout = requestTimeout ?? timeout;
-    return _runGetWithRetry(
-      'GET',
-      () => _getBytesOnce(
-        path,
-        queryParameters: queryParameters,
-        requestTimeout: effectiveTimeout,
-      ),
+    Future<Uint8List> load() => _getBytesOnce(
+      path,
+      queryParameters: queryParameters,
+      requestTimeout: requestTimeout ?? timeout,
     );
+    return retry ? _runGetWithRetry('GET', load) : load();
   }
 
   Future<Uint8List> _getBytesOnce(
@@ -1820,7 +1859,9 @@ class WebRemoteApiClient implements PdfPageEditorClient {
         final detail =
             request.getResponseHeader('X-Thumbnail-Detail')?.trim() ??
             'Thumbnail placeholder returned';
-        throw WebRemoteException(detail, statusCode: 503);
+        throw WebRemoteException(
+          detail, statusCode: 503, isThumbnailPlaceholder: true,
+        );
       }
 
       return bytes;

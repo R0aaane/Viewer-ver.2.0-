@@ -277,6 +277,7 @@ class SearchQuery:
     limit: int = 50
     offset: int = 0
     include_tags: bool = False
+    kind: str | None = None
 
 
 class MetadataStore:
@@ -1058,18 +1059,35 @@ class MetadataStore:
 
     def search_media(self, query: SearchQuery) -> tuple[list[dict[str, Any]], int]:
         folder_prefix = _normalize_path(query.folder_raw) if query.folder_raw else None
-        rows = self._db.list_media_records(folder_prefix=folder_prefix, include_deleted=False)
-        media_by_id = [self._row_to_media_dict(row) for row in rows if row["kind"] in {"image", "pdf"}]
-        tags_by_media_id = self._db.list_tag_links_for_media_ids([row["mediaId"] for row in media_by_id])
-
-        filtered = [
-            row
-            for row in media_by_id
-            if self._matches_search(row, tags_by_media_id.get(row["mediaId"], []), query)
-        ]
-
-        total = len(filtered)
-        sliced = filtered[query.offset : query.offset + query.limit]
+        if (
+            query.kind in {"image", "pdf"}
+            and (not query.media_type or _normalize_name(query.media_type) == query.kind)
+            and not any((query.q, query.artist, query.series, query.character, query.name))
+        ):
+            rows, total = self._db.page_media_records_by_kind(
+                kind=query.kind, folder_prefix=folder_prefix, limit=query.limit, offset=query.offset
+            )
+            sliced = [self._row_to_media_dict(row) for row in rows]
+            tags_by_media_id = (
+                self._db.list_tag_links_for_media_ids([row["mediaId"] for row in sliced])
+                if query.include_tags
+                else {}
+            )
+        else:
+            rows = self._db.list_media_records(folder_prefix=folder_prefix, include_deleted=False)
+            media = [
+                self._row_to_media_dict(row)
+                for row in rows
+                if row["kind"] in {"image", "pdf"} and (query.kind is None or row["kind"] == query.kind)
+            ]
+            tags_by_media_id = self._db.list_tag_links_for_media_ids([row["mediaId"] for row in media])
+            filtered = [
+                row
+                for row in media
+                if self._matches_search(row, tags_by_media_id.get(row["mediaId"], []), query)
+            ]
+            total = len(filtered)
+            sliced = filtered[query.offset : query.offset + query.limit]
         if query.include_tags:
             for row in sliced:
                 row["tags"] = [

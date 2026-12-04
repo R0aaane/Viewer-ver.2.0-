@@ -4,12 +4,13 @@ class WebPerformancePolicy {
   const WebPerformancePolicy({required this.reduceEffects});
 
   factory WebPerformancePolicy.fromUserAgent(String userAgent) {
-    // Include WebKit iOS browsers and iPadOS desktop user agents.
+    // Include Android, iOS browsers, and iPadOS desktop user agents.
+    final android = userAgent.contains('Android');
     final webKit = userAgent.contains('AppleWebKit');
     final chromium = RegExp(
-      r'Chrome/|Chromium/|Edg/|OPR/|Android',
+      r'Chrome/|Chromium/|Edg/|OPR/',
     ).hasMatch(userAgent);
-    return WebPerformancePolicy(reduceEffects: webKit && !chromium);
+    return WebPerformancePolicy(reduceEffects: android || (webKit && !chromium));
   }
 
   int thumbnailDimension(double logicalSize) {

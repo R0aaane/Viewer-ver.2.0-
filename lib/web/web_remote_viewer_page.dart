@@ -17,6 +17,7 @@ import '../models/metadata_settings.dart';
 import '../models/reading_progress.dart';
 import '../models/tag.dart';
 import '../widgets/gallery_tag_picker.dart';
+import '../widgets/hitomi_search_controls.dart';
 import '../scene/generated_gallery_page.dart';
 import '../scene/widgets/inspector_pane.dart';
 import '../scene/widgets/reading_resume_card.dart';
@@ -397,7 +398,7 @@ class _WebGamepadNavigationShellState
 
 const String _fallbackWebViewerVersion = String.fromEnvironment(
   'PDF_VIEWER_APP_VERSION',
-  defaultValue: '1.0.257+267',
+  defaultValue: '1.0.261+271',
 );
 
 class WebRemoteViewerPage extends StatefulWidget {
@@ -430,11 +431,14 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   bool _browserTagsLoading = false;
   late final TextEditingController _hitomiSearchController;
   final FocusNode _hitomiSearchFocusNode = FocusNode();
+  String _hitomiOrderingQuery = defaultHitomiSearchOrdering;
 
   WebRemoteApiClient? _client;
   List<WebRemoteFolder> _folders = const <WebRemoteFolder>[];
   List<WebRemoteEntry> _entries = const <WebRemoteEntry>[];
   List<WebRemoteEntry> _homeEntries = const <WebRemoteEntry>[];
+  List<WebRemoteEntry> _homePreviewEntries = const <WebRemoteEntry>[];
+  int _homeLoadVersion = 0;
   Set<String> _webSeriesSuggestions = const <String>{};
   Map<String, ReadingProgressEntry> _homeRecentActivityById =
       const <String, ReadingProgressEntry>{};
@@ -463,8 +467,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   Map<String, int> _ratingsById = const <String, int>{};
   int _browserPage = 1;
   int _hitomiSearchPage = 0;
+  int _hitomiSearchTotal = 0;
+  String _hitomiSubmittedQuery = '';
   Timer? _remoteRefreshTimer;
-  Future<void>? _webViewerVersionFuture;
   DateTime? _latestObservedLibraryScanAt;
   int _webSeriesSuggestionLoadVersion = 0;
   int _hitomiSearchLoadVersion = 0;
@@ -485,11 +490,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     _apiController = TextEditingController(text: _settings.clientApiBaseUrl);
     _tokenController = TextEditingController(text: _settings.authToken ?? '');
     _searchController = TextEditingController();
-    _hitomiSearchController = TextEditingController(
-      text: 'orderby:popular orderbykey:week language:japanese',
-    );
-    _webViewerVersionFuture = _loadWebViewerVersion();
-    unawaited(_webViewerVersionFuture);
+    _hitomiSearchController = TextEditingController(text: 'language:japanese');
+    unawaited(_loadWebViewerVersion());
     unawaited(_loadRatings());
     if (_settings.clientApiBaseUrl.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -520,25 +522,32 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Future<void> _loadRatings() async {
-    final prefs = await SharedPreferences.getInstance();
-    var ratings = _decodeRatings(prefs.getString(_ratingsPrefsKey));
     final client = _client;
-    if (client != null) {
-      try {
-        ratings = await client.fetchRatings();
-        await prefs.setString(_ratingsPrefsKey, jsonEncode(ratings));
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    setState(() => _ratingsById = ratings);
+    final previous = _ratingsById;
+    bool isCurrent() =>
+        mounted && identical(client, _client) && identical(previous, _ratingsById);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var ratings = _decodeRatings(prefs.getString(_ratingsPrefsKey));
+      if (client != null) {
+        try {
+          ratings = await client.fetchRatings();
+          if (!isCurrent()) return;
+          await prefs.setString(_ratingsPrefsKey, jsonEncode(ratings));
+        } catch (_) {}
+      }
+      if (!isCurrent()) return;
+      setState(() => _ratingsById = ratings);
+    } catch (_) {}
   }
 
   Future<void> _loadFavorites() async {
     final client = _client;
     if (client == null) return;
+    final previous = _favorites;
     try {
       final favorites = await client.fetchFavoriteIds();
-      if (!mounted) return;
+      if (!mounted || !identical(client, _client) || !identical(previous, _favorites)) return;
       setState(() => _favorites = favorites);
     } catch (_) {}
   }
@@ -674,16 +683,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     }
   }
 
-  Future<void> _ensureWebViewerVersion() async {
-    final future = _webViewerVersionFuture;
-    if (future != null) {
-      await future;
-      return;
-    }
-    _webViewerVersionFuture = _loadWebViewerVersion();
-    await _webViewerVersionFuture;
-  }
-
   String? _inferApiBaseUrlFromCurrentLocation() {
     final currentUri = Uri.base;
     final host = currentUri.host.trim();
@@ -795,7 +794,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       return;
     }
 
-    await _ensureWebViewerVersion();
     if (!mounted) {
       return;
     }
@@ -825,14 +823,18 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         _selectedFolderRaw = selectedFolder;
         _latestObservedLibraryScanAt = libraryRoot?.lastScannedAt;
         _surface = _WebRemoteSurface.home;
+        _homeEntries = const <WebRemoteEntry>[];
+        _homeRecentActivityById = const <String, ReadingProgressEntry>{};
+        _homePreviewEntries = const <WebRemoteEntry>[];
+        _homeLoading = false;
+        _homeErrorMessage = null;
         _statusMessage = '接続済み: ${_settings.clientApiBaseUrl}';
       });
-      await _loadFavorites();
-      await _loadRatings();
+      unawaited(_loadFavorites());
+      unawaited(_loadRatings());
       _restartRemoteRefreshTimer();
       if (selectedFolder != null) {
-        await _refreshHomeEntries(force: true);
-        await _loadEntries();
+        unawaited(_refreshHomeEntries(force: true));
       }
       if (!mounted || !showSuccessMessage) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1059,6 +1061,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Future<void> _refreshHomeEntries({bool force = false}) async {
+    if (!mounted) return;
     final client = _client;
     final readingProgressService = _readingProgressService;
     final folderRaw = _libraryRoot?.raw ?? _selectedFolderRaw;
@@ -1066,9 +1069,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         readingProgressService == null ||
         folderRaw == null ||
         folderRaw.trim().isEmpty) {
-      if (!mounted) {
-        return;
-      }
       setState(() {
         _homeEntries = const <WebRemoteEntry>[];
         _homeRecentActivityById = const <String, ReadingProgressEntry>{};
@@ -1080,49 +1080,54 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       return;
     }
 
-    if (mounted) {
-      setState(() {
-        _homeLoading = true;
-        _homeErrorMessage = null;
-      });
-    }
+    final loadVersion = ++_homeLoadVersion;
+    bool isCurrent() =>
+        mounted && identical(client, _client) && loadVersion == _homeLoadVersion;
+    final showPreview = _homeEntries.isEmpty;
+    setState(() {
+      _homeLoading = true;
+      _homePreviewEntries = const <WebRemoteEntry>[];
+      _homeErrorMessage = null;
+    });
 
     try {
-      final fetchedFuture = _loadPdfEntries(
-        client,
-        folderRaw: folderRaw,
-        rawQuery: '',
-      );
       final recentActivityFuture = readingProgressService
           .fetchRecent(limit: 200)
           .catchError((_) => const <ReadingProgressEntry>[]);
-      final fetched = await fetchedFuture;
-      final recentActivity = await recentActivityFuture;
+      final fetched = await _loadPdfEntries(
+        client,
+        folderRaw: folderRaw,
+        rawQuery: '',
+        onFirstPage: showPreview
+            ? (entries) {
+                if (!isCurrent()) return;
+                setState(() => _homePreviewEntries = entries);
+              }
+            : null,
+      );
+      if (!isCurrent()) return;
       final sorted = _sortedPdfEntries(fetched);
-      final recentActivityById = _mapHomeRecentActivity(sorted, recentActivity);
-      if (!mounted) {
-        return;
-      }
       setState(() {
         _homeEntries = sorted;
-        _homeRecentActivityById = recentActivityById;
-        _homeErrorMessage = null;
+        _homePreviewEntries = const <WebRemoteEntry>[];
+        _homeLoading = false;
+      });
+      if (showPreview && _surface == _WebRemoteSurface.home) {
+        unawaited(_refreshWebSeriesSuggestions(sorted));
+      }
+
+      final recentActivity = await recentActivityFuture;
+      if (!isCurrent()) return;
+      setState(() {
+        _homeRecentActivityById =
+            _mapHomeRecentActivity(_homeEntries, recentActivity);
       });
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
+      if (!isCurrent()) return;
       setState(() {
-        _homeEntries = const <WebRemoteEntry>[];
-        _homeRecentActivityById = const <String, ReadingProgressEntry>{};
+        _homeLoading = false;
         _homeErrorMessage = error.toString();
       });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _homeLoading = false;
-        });
-      }
     }
   }
 
@@ -1227,6 +1232,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     WebRemoteApiClient client, {
     required String folderRaw,
     required String rawQuery,
+    ValueChanged<List<WebRemoteEntry>>? onFirstPage,
   }) async {
     final query = _buildPdfOnlySearchQuery(rawQuery);
     const pageSize = 1000;
@@ -1234,18 +1240,19 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     var offset = 0;
 
     while (true) {
+      final firstPage = offset == 0 && onFirstPage != null;
+      final limit = firstPage ? 24 : pageSize;
       final page = await client.search(
         query,
         folderRaw: folderRaw,
-        limit: pageSize,
+        kind: 'pdf',
+        limit: limit,
         offset: offset,
       );
-      if (page.isEmpty) {
-        break;
-      }
       entries.addAll(page.where((entry) => entry.isPdf));
-      if (page.length < pageSize) {
-        break;
+      if (page.length < limit) break;
+      if (firstPage && entries.isNotEmpty) {
+        onFirstPage?.call(entries.take(10).toList(growable: false));
       }
       offset += page.length;
     }
@@ -1635,7 +1642,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     try {
       final folders = await client.listFolders(refresh: true);
       final nextRoot = _resolveLibraryRoot(folders);
-      if (!mounted || nextRoot == null) {
+      if (!mounted || client != _client || nextRoot == null) {
         return;
       }
 
@@ -1644,6 +1651,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       final hasNewScan =
           nextScanAt != null &&
           (previousScanAt == null || nextScanAt.isAfter(previousScanAt));
+      if (!hasNewScan &&
+          nextRoot.raw == currentRoot.raw &&
+          nextRoot.displayName == currentRoot.displayName) {
+        return;
+      }
 
       setState(() {
         _folders = <WebRemoteFolder>[nextRoot];
@@ -1655,6 +1667,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         return;
       }
 
+      client.clearCaches();
       await _refreshHomeEntries(force: true);
       await _loadEntries();
     } catch (_) {
@@ -1864,12 +1877,29 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         ),
       ),
     );
-    if (!mounted) {
+    final readingProgressService = _readingProgressService;
+    if (!mounted || client != _client || readingProgressService == null) {
       return;
     }
-    await _refreshHomeEntries(force: true);
-    if (_searchController.text.trim().isEmpty) {
-      await _loadEntries(resetPage: false);
+
+    // Viewing a PDF updates its stats and progress without changing the library.
+    final homeLoadVersion = _homeLoadVersion;
+    try {
+      final activity = await readingProgressService.fetchRecent(limit: 200);
+      if (!mounted || client != _client || homeLoadVersion != _homeLoadVersion) {
+        return;
+      }
+      setState(() {
+        _homeRecentActivityById = _mapHomeRecentActivity(_homeEntries, activity);
+        if (_browserSortMode != _WebBrowserSortMode.newest) {
+          _entries = _sortBrowserEntries(_entries);
+        }
+      });
+      if (_browseMyListKind != null && _searchController.text.trim().isEmpty) {
+        await _loadEntries(resetPage: false);
+      }
+    } catch (_) {
+      // Keep the last known reading history if the host cannot be reached.
     }
   }
 
@@ -1902,46 +1932,57 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Future<void> _runHitomiSearch() async {
-    final client = _client;
-    final query = _hitomiSearchController.text.trim();
-    final loadVersion = ++_hitomiSearchLoadVersion;
+    final query = hitomiQueryWithOrdering(
+      _hitomiSearchController.text,
+      _hitomiOrderingQuery,
+    );
+    _hitomiSearchFocusNode.unfocus();
+    ++_hitomiSearchLoadVersion;
     setState(() {
+      _hitomiSubmittedQuery = query;
       _hitomiSelectedResults.clear();
-      _hitomiImportedIds = {};
+      _hitomiImportedIds.clear();
+      _hitomiSearchResults = const <WebHitomiSearchResult>[];
+      _hitomiSearchPage = 0;
+      _hitomiSearchTotal = 0;
+      _hitomiSearchErrorMessage = null;
       _hitomiSearching = false;
     });
-    if (client == null || query.isEmpty) {
-      setState(() {
-        _hitomiSearchResults = const <WebHitomiSearchResult>[];
-        _hitomiSearchPage = 0;
-        _hitomiSearchErrorMessage = null;
-      });
-      return;
-    }
+    if (query.isNotEmpty) await _loadHitomiSearchPage(0);
+  }
 
+  Future<void> _loadHitomiSearchPage(int page) async {
+    final client = _client;
+    final query = _hitomiSubmittedQuery;
+    if (client == null || query.isEmpty) return;
+    final loadVersion = ++_hitomiSearchLoadVersion;
     setState(() {
       _hitomiSearching = true;
-      _hitomiSearchPage = 0;
       _hitomiSearchErrorMessage = null;
     });
     try {
-      final results = await client.searchHitomiGalleries(
+      final result = await client.searchHitomiGalleryPage(
         query: query,
-        limit: 50,
+        offset: page * _browserPageSize,
+        limit: _browserPageSize,
       );
       if (!mounted || loadVersion != _hitomiSearchLoadVersion) return;
+      final lastPage = result.total == 0 ? 0 : (result.total - 1) ~/ _browserPageSize;
+      if (page > lastPage) {
+        await _loadHitomiSearchPage(lastPage);
+        return;
+      }
       setState(() {
         _hitomiSearching = false;
-        _hitomiSearchResults = results;
-        _hitomiSearchPage = 0;
+        _hitomiSearchResults = result.items;
+        _hitomiSearchTotal = result.total;
+        _hitomiSearchPage = page;
       });
-      await _refreshHitomiImportedResults(loadVersion);
+      unawaited(_refreshHitomiImportedResults(loadVersion));
     } catch (error) {
       if (!mounted || loadVersion != _hitomiSearchLoadVersion) return;
       setState(() {
         _hitomiSearching = false;
-        _hitomiSearchResults = const <WebHitomiSearchResult>[];
-        _hitomiSearchPage = 0;
         _hitomiSearchErrorMessage = error.toString();
       });
     }
@@ -1950,7 +1991,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   Future<void> _refreshHitomiImportedResults(int loadVersion) async {
     final client = _client;
     if (client == null) return;
-    client.clearCaches();
+    final candidates = <int, WebHitomiSearchResult>{
+      ..._hitomiSelectedResults,
+      for (final result in _hitomiSearchResults) result.galleryId: result,
+    };
+    if (candidates.isEmpty) return;
     final ids = <int>{};
     try {
       // Search all library entries, including images and later result pages.
@@ -1962,7 +2007,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
             loadVersion != _hitomiSearchLoadVersion) {
           return;
         }
-        for (final result in _hitomiSearchResults) {
+        for (final result in candidates.values) {
           if (entries.any((entry) => !entry.isFolder && matchesImportedHitomi(
             galleryId: result.galleryId, title: result.title,
             displayName: entry.displayName,
@@ -1975,7 +2020,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         offset += entries.length;
       }
       setState(() {
-        _hitomiImportedIds = ids;
+        _hitomiImportedIds
+          ..removeAll(candidates.keys)
+          ..addAll(ids);
         _hitomiSelectedResults.removeWhere((id, _) => ids.contains(id));
       });
     } catch (error) {
@@ -2021,25 +2068,23 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   void _setHitomiOrderingQuery(String query) {
-    final tokens = _hitomiSearchController.text
+    _hitomiOrderingQuery = query;
+    final text = _hitomiSearchController.text
         .trim()
         .split(RegExp(r'\s+'))
-        .where(
-          (token) =>
-              token.isNotEmpty &&
-              !token.toLowerCase().startsWith('orderby') &&
-              !token.toLowerCase().startsWith('sortby') &&
-              !token.toLowerCase().startsWith('orderkey') &&
-              !token.toLowerCase().startsWith('sortkey') &&
-              !token.toLowerCase().startsWith('orderdirection') &&
-              !token.toLowerCase().startsWith('sortdirection'),
-        )
-        .toList(growable: false);
-    _hitomiSearchController.text = <String>[query, ...tokens].join(' ').trim();
+        .where((token) => token.isNotEmpty && !isHitomiOrderingTerm(token))
+        .join(' ');
+    _hitomiSearchController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 
   String _selectedHitomiOrderingQuery() {
     final lower = _hitomiSearchController.text.toLowerCase();
+    if (lower.contains('orderby:date orderbykey:added')) {
+      return 'orderby:date orderbykey:added';
+    }
     if (lower.contains('orderby:datepublished')) {
       return 'orderby:datepublished';
     }
@@ -2062,12 +2107,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         lower.contains('orderbykey:week')) {
       return 'orderby:popular orderbykey:week';
     }
-    return 'orderby:date orderbykey:added';
-  }
-
-  int _hitomiTotalPages(int total) {
-    if (total <= 0) return 1;
-    return (total + _browserPageSize - 1) ~/ _browserPageSize;
+    return _hitomiOrderingQuery;
   }
 
   String _hitomiTerm(String value) {
@@ -2445,7 +2485,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                           }
                         }
                       }),
-                child: const Text('未取り込みをすべて選択'),
+                child: const Text('このページの未取り込みを選択'),
               ),
               TextButton(
                 onPressed: _actionBusy || _hitomiImporting || _hitomiSelectedResults.isEmpty
@@ -2462,91 +2502,34 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Widget _buildHitomiSearchField() {
-    return RawAutocomplete<String>(
-      textEditingController: _hitomiSearchController,
+    return HitomiSearchField<String>(
+      controller: _hitomiSearchController,
       focusNode: _hitomiSearchFocusNode,
-      optionsBuilder: (value) {
-        final token = _hitomiCurrentToken(value.text).toLowerCase();
-        if (token.isEmpty) {
-          return const <String>[];
-        }
-        final values = <String>{};
-        for (final result in _hitomiSearchResults) {
-          for (final value in result.artists) {
-            values.add('artist:${_hitomiTerm(value)}');
-          }
-          for (final value in result.groups) {
-            values.add('group:${_hitomiTerm(value)}');
-          }
-          for (final value in result.series) {
-            values.add('series:${_hitomiTerm(value)}');
-          }
-          for (final value in result.characters) {
-            values.add('character:${_hitomiTerm(value)}');
-          }
-          for (final value in result.tags) {
-            values.add('tag:${_hitomiTerm(value)}');
-          }
-        }
-        const presets = <String>[
-          'language:japanese',
-          'language:english',
-          'type:doujinshi',
-          'type:manga',
-          'type:cg',
-          'type:gamecg',
-          'type:imageset',
-        ];
-        values.addAll(presets);
-        return values
-            .where((value) => value.toLowerCase().contains(token))
-            .take(20);
-      },
-      onSelected: _replaceHitomiCurrentToken,
-      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-        return TextField(
-          controller: controller,
-          focusNode: focusNode,
-          style: const TextStyle(fontSize: 16, color: Color(0xFFE8E8EA)),
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            labelText: 'Hitomi 検索',
-            hintText: 'group:yoppu language:japanese',
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          ),
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _runHitomiSearch(),
-        );
-      },
-      optionsViewBuilder: (context, onSelected, options) {
-        final values = options.toList(growable: false);
-        return Align(
-          alignment: Alignment.topLeft,
-          child: Material(
-            elevation: 6,
-            borderRadius: BorderRadius.circular(8),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 280),
-              child: ListView.builder(
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                itemCount: values.length,
-                itemBuilder: (context, index) {
-                  final value = values[index];
-                  return ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.sell_outlined, size: 20),
-                    title: Text(value),
-                    onTap: () => onSelected(value),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-      },
+      suggestions: _hitomiSuggestionsFor,
+      queryFor: (value) => value,
+      labelFor: (value) => value.replaceAll('_', ' '),
+      onSearch: _runHitomiSearch,
     );
+  }
+
+  Iterable<String> _hitomiSuggestionsFor(String token) {
+    final values = <String>{
+      'language:japanese',
+      'language:english',
+      'type:doujinshi',
+      'type:manga',
+      'type:cg',
+      'type:gamecg',
+      'type:imageset',
+      for (final result in _hitomiSearchResults) ...[
+        for (final value in result.artists) 'artist:${_hitomiTerm(value)}',
+        for (final value in result.groups) 'group:${_hitomiTerm(value)}',
+        for (final value in result.series) 'series:${_hitomiTerm(value)}',
+        for (final value in result.characters) 'character:${_hitomiTerm(value)}',
+        for (final value in result.tags) 'tag:${_hitomiTerm(value)}',
+      ],
+    };
+    return values.where((value) => value.contains(token)).take(20);
   }
 
   Widget _buildHitomiOrderingDropdown() {
@@ -2602,80 +2585,40 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Widget _buildHitomiSearchResults() {
-    if (_hitomiSearchErrorMessage != null) {
+    final error = _hitomiSearchErrorMessage;
+    if (_hitomiSearchResults.isEmpty) {
+      if (_hitomiSearching) {
+        return _buildCenteredMessage(Icons.search, '検索結果を読み込み中…');
+      }
+      if (error != null) {
+        return _buildCenteredMessage(Icons.error_outline, error);
+      }
       return _buildCenteredMessage(
-        Icons.error_outline,
-        _hitomiSearchErrorMessage!,
+        Icons.search,
+        _hitomiSubmittedQuery.isEmpty
+            ? '検索タグを入力してください。'
+            : '条件に一致する作品がありませんでした。',
       );
     }
-    if (_hitomiSearchResults.isEmpty) {
-      return _buildCenteredMessage(Icons.search, 'Hitomi の検索条件を入力してください。');
-    }
-    final totalPages = _hitomiTotalPages(_hitomiSearchResults.length);
-    final page = _hitomiSearchPage.clamp(0, totalPages - 1).toInt();
-    final start = page * _browserPageSize;
-    final end = (start + _browserPageSize).clamp(
-      0,
-      _hitomiSearchResults.length,
-    );
-    final pageItems = _hitomiSearchResults.sublist(start, end);
-    return ListView.separated(
-      itemCount: pageItems.length + (totalPages > 1 ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        if (index == 0 && totalPages > 1) {
-          return _buildHitomiPager(
-            currentPage: page,
-            totalPages: totalPages,
-            start: start + 1,
-            end: end,
-            total: _hitomiSearchResults.length,
-          );
-        }
-        final itemIndex = index - (totalPages > 1 ? 1 : 0);
-        return _buildHitomiResultCard(pageItems[itemIndex]);
-      },
-    );
-  }
-
-  Widget _buildHitomiPager({
-    required int currentPage,
-    required int totalPages,
-    required int start,
-    required int end,
-    required int total,
-  }) {
-    return Row(
-      children: <Widget>[
-        Text('$start-$end / $total'),
-        const Spacer(),
-        IconButton(
-          tooltip: '前へ',
-          onPressed: currentPage <= 0
-              ? null
-              : () => setState(() => _hitomiSearchPage = currentPage - 1),
-          icon: const Icon(Icons.chevron_left),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HitomiSearchPager(
+          page: _hitomiSearchPage,
+          pageSize: _browserPageSize,
+          itemCount: _hitomiSearchResults.length,
+          total: _hitomiSearchTotal,
+          onPageChanged: _hitomiSearching ? null : _loadHitomiSearchPage,
         ),
-        DropdownButton<int>(
-          value: currentPage,
-          items: List.generate(
-            totalPages,
-            (index) => DropdownMenuItem<int>(
-              value: index,
-              child: Text('${index + 1} / $totalPages'),
-            ),
+        if (error != null)
+          Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        Expanded(
+          child: ListView.separated(
+            key: ValueKey<int>(_hitomiSearchPage),
+            itemCount: _hitomiSearchResults.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, index) => _buildHitomiResultCard(_hitomiSearchResults[index]),
           ),
-          onChanged: (value) {
-            if (value == null) return;
-            setState(() => _hitomiSearchPage = value);
-          },
-        ),
-        IconButton(
-          tooltip: '次へ',
-          onPressed: currentPage >= totalPages - 1
-              ? null
-              : () => setState(() => _hitomiSearchPage = currentPage + 1),
-          icon: const Icon(Icons.chevron_right),
         ),
       ],
     );
@@ -2685,9 +2628,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     final imported = _hitomiImportedIds.contains(result.galleryId);
     final theme = Theme.of(context);
     return Card(
+      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -2797,42 +2741,22 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
 
   String _hitomiResultSubtitle(WebHitomiSearchResult result) {
     final parts = <String>[
-      '#${result.galleryId}',
+      if (result.artists.isNotEmpty) result.artists.join('、'),
       if (result.type?.isNotEmpty == true) result.type!,
       if (result.language?.isNotEmpty == true) result.language!,
       if (result.date?.isNotEmpty == true) result.date!,
+      '#${result.galleryId}',
     ];
     return parts.join(' / ');
   }
 
   void _appendHitomiSearchTerm(String term) {
     final text = _hitomiSearchController.text.trim();
-    _hitomiSearchController.text = text.isEmpty ? term : '$text $term';
-  }
-
-  String _hitomiCurrentToken(String value) {
-    final selection = _hitomiSearchController.selection;
-    final cursor = selection.isValid ? selection.baseOffset : value.length;
-    final beforeCursor = value.substring(0, cursor.clamp(0, value.length));
-    final match = RegExp(r'(\S+)$').firstMatch(beforeCursor);
-    return match?.group(1) ?? '';
-  }
-
-  void _replaceHitomiCurrentToken(String replacement) {
-    final value = _hitomiSearchController.text;
-    final selection = _hitomiSearchController.selection;
-    final cursor = selection.isValid ? selection.baseOffset : value.length;
-    final safeCursor = cursor.clamp(0, value.length).toInt();
-    final before = value.substring(0, safeCursor);
-    final after = value.substring(safeCursor);
-    final match = RegExp(r'(\S+)$').firstMatch(before);
-    final prefix = match == null ? before : before.substring(0, match.start);
-    final next = '$prefix$replacement $after'.replaceAll(RegExp(r'\s+'), ' ');
+    if (text.split(RegExp(r'\s+')).contains(term)) return;
+    final next = text.isEmpty ? '$term ' : '$text $term ';
     _hitomiSearchController.value = TextEditingValue(
       text: next,
-      selection: TextSelection.collapsed(
-        offset: (prefix.length + replacement.length + 1).clamp(0, next.length),
-      ),
+      selection: TextSelection.collapsed(offset: next.length),
     );
   }
 
@@ -2903,7 +2827,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
             key: _scaffoldKey,
             resizeToAvoidBottomInset: true,
             appBar: AppBar(
-              title: const Text('Web メディアビューア'),
+              title: Text(
+                _surface == _WebRemoteSurface.hitomiSearch
+                    ? '検索ページ'
+                    : 'Web メディアビューア',
+              ),
               leading: showSidebar
                   ? null
                   : Builder(
@@ -2978,7 +2906,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                       ),
                       NavigationDestination(
                         icon: Icon(Icons.travel_explore_outlined),
-                        label: '外部検索',
+                        label: '検索ページ',
                       ),
                     ],
                   )
@@ -3116,8 +3044,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                 ListTile(
                   selected: _surface == _WebRemoteSurface.hitomiSearch,
                   leading: const Icon(Icons.travel_explore_outlined),
-                  title: const Text('Hitomi検索'),
-                  subtitle: const Text('Hitomi を検索して取り込み'),
+                  title: const Text('検索ページ'),
+                  subtitle: const Text('タグで作品を検索して取り込み'),
                   onTap: () => _selectSurface(_WebRemoteSurface.hitomiSearch),
                 ),
                 ListTile(
@@ -3528,15 +3456,13 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     }
 
     final entries = _homeEntries;
-    final unreadCount = entries.where(_isUnreadEntry).length;
-    final viewedCount = entries.where((entry) => !_isUnreadEntry(entry)).length;
-    final recentCount = entries
-        .where(
-          (entry) => _addedAtForEntry(
-            entry,
-          ).isAfter(DateTime.now().toLocal().subtract(const Duration(days: 7))),
-        )
-        .length;
+    final recentCutoff = DateTime.now().subtract(const Duration(days: 7));
+    var unreadCount = 0;
+    var recentCount = 0;
+    for (final entry in entries) {
+      if (_isUnreadEntry(entry)) unreadCount++;
+      if (_addedAtForEntry(entry).isAfter(recentCutoff)) recentCount++;
+    }
     final resume = _buildHomeResumeData(entries);
     final sections = _buildHomeSections(
       entries,
@@ -3568,9 +3494,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           ),
           const SizedBox(height: 16),
           _WebHomeHeroCard(
-            totalCount: entries.length,
+            totalCount: entries.isEmpty && (_homeLoading || _homePreviewEntries.isNotEmpty)
+                ? null
+                : entries.length,
             unreadCount: unreadCount,
-            viewedCount: viewedCount,
+            viewedCount: entries.length - unreadCount,
             recentCount: recentCount,
             isBusy: _homeLoading || _isConnecting || _actionBusy,
             onImportUrl: _canAccessUrlImport && !_actionBusy
@@ -3586,7 +3514,18 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
             onRefresh: () => _refreshHomeEntries(force: true),
           ),
           const SizedBox(height: 16),
-          if (_homeLoading && entries.isEmpty)
+          if (_homePreviewEntries.isNotEmpty)
+            _WebHomeSection(
+              section: _WebHomeSectionData(
+                title: '読み込んだ作品',
+                subtitle: _homeErrorMessage ?? '残りのライブラリを読み込み中です。',
+                icon: Icons.picture_as_pdf_outlined,
+                entries: _homePreviewEntries,
+              ),
+              client: _client,
+              onOpen: _openPdfFromHome,
+            )
+          else if (_homeLoading && entries.isEmpty)
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -3641,11 +3580,13 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
               ),
             Padding(
               padding: const EdgeInsets.only(bottom: 18),
-              child: _buildWebHomeMyListSection(entries),
+              child: Builder(
+                builder: (_) => _buildWebHomeMyListSection(entries),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.only(bottom: 18),
-              child: _buildHomeRatingSection(entries),
+              child: Builder(builder: (_) => _buildHomeRatingSection(entries)),
             ),
             for (final section in sections.skip(2))
               Padding(
@@ -4252,7 +4193,7 @@ class _WebHomeResumeData {
 }
 
 class _WebHomeHeroCard extends StatelessWidget {
-  final int totalCount;
+  final int? totalCount;
   final int unreadCount;
   final int viewedCount;
   final int recentCount;
@@ -4310,22 +4251,22 @@ class _WebHomeHeroCard extends StatelessWidget {
               children: <Widget>[
                 _WebHomeMetricChip(
                   label: '総PDF数',
-                  value: '$totalCount',
+                  value: totalCount?.toString() ?? '—',
                   icon: Icons.picture_as_pdf_outlined,
                 ),
                 _WebHomeMetricChip(
                   label: '未読',
-                  value: '$unreadCount',
+                  value: totalCount == null ? '—' : '$unreadCount',
                   icon: Icons.mark_email_unread_outlined,
                 ),
                 _WebHomeMetricChip(
                   label: '既読',
-                  value: '$viewedCount',
+                  value: totalCount == null ? '—' : '$viewedCount',
                   icon: Icons.visibility_outlined,
                 ),
                 _WebHomeMetricChip(
                   label: '7日以内',
-                  value: '$recentCount',
+                  value: totalCount == null ? '—' : '$recentCount',
                   icon: Icons.schedule_outlined,
                 ),
               ],
@@ -7746,6 +7687,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   bool _focusReading = false;
   final _WebPdfRenderQueue _renderQueue = _WebPdfRenderQueue(maxConcurrent: 2);
   final _deferredPrefetch = WebDeferredPrefetch();
+  bool _initialPrefetchPending = true;
   final Map<int, Future<Uint8List>> _pageFutureCache =
       <int, Future<Uint8List>>{};
   final Map<int, Uint8List> _pageBytesCache = <int, Uint8List>{};
@@ -8034,7 +7976,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     if (mediaId == null || mediaId.isEmpty) {
       return;
     }
-    if (!force && !_canPersistReadingProgress && !_hasMovedPageSinceLoad) {
+    if (!_canPersistReadingProgress && !_hasMovedPageSinceLoad) {
       return;
     }
 
@@ -8095,6 +8037,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     _lastPersistedProgressKey = null;
     _canPersistReadingProgress = false;
     _hasMovedPageSinceLoad = false;
+    _initialPrefetchPending = true;
     _clearViewerPageCaches();
     setState(() {
       _loading = true;
@@ -8125,10 +8068,10 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
       final progressFuture = _readingProgressService
           .fetchProgress(mediaId)
           .catchError((_) => null);
-      final meta = await widget.client.fetchMediaMeta(mediaId);
-      final pageCountInfo = await widget.client.resolvePdfPageCountInfo(
-        mediaId,
-        pageCountHint: meta.pageCount,
+      final client = widget.client;
+      final metaFuture = client.fetchMediaMeta(mediaId).then<WebRemoteMediaMeta?>(
+        (value) => value,
+        onError: (Object _, StackTrace _) => null,
       );
       final twoPage = await twoPageFuture;
       final progress = await progressFuture;
@@ -8140,20 +8083,57 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         return;
       }
       final savedTotalPages = progress?.totalPages;
-      final effectiveTotalPages = pageCountInfo.isReliable ? pageCountInfo.count : [
-        pageCountInfo.count.clamp(1, 1 << 30),
-        if (savedTotalPages != null && savedTotalPages > 0) savedTotalPages,
-      ].reduce((left, right) => left > right ? left : right);
       final effectivePage = !_hasMovedPageSinceLoad && progress != null
           ? (progress.isCompleted ? 1 : progress.currentPage)
           : _page;
       setState(() {
         _twoPage = twoPage ?? _twoPage;
+        _page = effectivePage < 1 ? 1 : effectivePage;
+        _totalPages = max(_page, savedTotalPages ?? 1);
+        _syncPageFutures();
+      });
+
+      final meta = await metaFuture;
+      if (!_isCurrentViewerRequest(
+        generation: generation,
+        mediaId: mediaId,
+        stableId: stableId,
+      )) {
+        return;
+      }
+      final visiblePage = _leftFuture;
+      if (meta != null && (meta.pageCount ?? 0) <= 0 && visiblePage != null) {
+        // Older hosts may need several render requests to determine page count.
+        await visiblePage.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+        if (!_isCurrentViewerRequest(
+          generation: generation,
+          mediaId: mediaId,
+          stableId: stableId,
+        )) return;
+      }
+      final pageCountInfo = meta == null
+          ? WebRemotePdfPageCountInfo(count: _totalPages, isReliable: false)
+          : await client.resolvePdfPageCountInfo(
+              mediaId,
+              pageCountHint: meta.pageCount,
+            );
+      if (!_isCurrentViewerRequest(
+        generation: generation,
+        mediaId: mediaId,
+        stableId: stableId,
+      )) {
+        return;
+      }
+      final effectiveTotalPages = pageCountInfo.isReliable ? pageCountInfo.count : [
+        pageCountInfo.count.clamp(1, 1 << 30),
+        if (savedTotalPages != null && savedTotalPages > 0) savedTotalPages,
+      ].reduce((left, right) => left > right ? left : right);
+      setState(() {
         _totalPages = effectiveTotalPages;
         _pageCountReliable =
             pageCountInfo.isReliable ||
             (savedTotalPages != null && savedTotalPages > 0);
-        _page = effectivePage.clamp(1, _totalPages);
+        _page = _page.clamp(1, _totalPages);
         _canPersistReadingProgress = true;
         _syncPageFutures();
       });
@@ -8199,16 +8179,16 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         RangeError.range(pageNo, 1, _totalPages, 'pageNo'),
       );
     }
-    final cachedBytes = _pageBytesCache[pageNo];
-    if (cachedBytes != null) {
-      return Future<Uint8List>.value(cachedBytes);
-    }
     final existing = _pageFutureCache[pageNo];
     if (existing != null) {
       if (!prefetch) {
         _renderQueue.promote(pageNo);
       }
       return existing;
+    }
+    final cachedBytes = _pageBytesCache[pageNo];
+    if (cachedBytes != null) {
+      return _pageFutureCache[pageNo] = Future<Uint8List>.value(cachedBytes);
     }
 
     final future = _renderQueue
@@ -8230,7 +8210,6 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                 stableId: stableId,
               ) &&
               _shouldKeepPage(pageNo)) {
-            _pageFutureCache.remove(pageNo);
             _pageBytesCache[pageNo] = bytes;
             _pageImageProviderFor(pageNo, bytes);
           }
@@ -8240,11 +8219,14 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     unawaited(
       future.catchError((_) {
         if (_isCurrentViewerRequest(
-          generation: generation,
-          mediaId: mediaId,
-          stableId: stableId,
-        )) {
-          if (identical(_pageFutureCache[pageNo], future)) {
+              generation: generation,
+              mediaId: mediaId,
+              stableId: stableId,
+            ) &&
+            identical(_pageFutureCache[pageNo], future)) {
+          // Keep visible errors until retry. Metadata updates also resync the
+          // visible page and must not automatically reissue a failed request.
+          if (!identical(_leftFuture, future) && !identical(_rightFuture, future)) {
             _pageFutureCache.remove(pageNo);
           }
           _pageBytesCache.remove(pageNo);
@@ -8269,18 +8251,19 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   }
 
   void _schedulePagePrefetch() {
-    if (!_webPerformance.reduceEffects) {
+    _deferredPrefetch.cancel();
+    if (_loading || _leftFuture == null) return;
+    if (!_initialPrefetchPending && !_webPerformance.reduceEffects) {
       _prefetchAdjacentPages();
       return;
     }
-    _deferredPrefetch.cancel();
-    if (_loading || _leftFuture == null) return;
     _deferredPrefetch.schedule([
       _leftFuture!,
       if (_rightFuture != null) _rightFuture!,
     ], () {
       if (!mounted || html.document.visibilityState == 'hidden' ||
           !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      _initialPrefetchPending = false;
       _prefetchAdjacentPages();
     });
   }
@@ -8553,6 +8536,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         'pdf:${widget.entry.stableId}:$pageNumber:${identityHashCode(future)}',
       ),
       future: future,
+      initialData: _pageBytesCache[pageNumber],
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return _buildLoadError(
@@ -9451,28 +9435,29 @@ class _RemoteThumbnailState extends State<_RemoteThumbnail> {
     Future<Uint8List> load() => client.fetchThumbnail(
       mediaId, width: width, height: height, page: page, refresh: refresh,
     );
-    _future = !_webPerformance.reduceEffects ? load() : _loads.schedule(
-      requestId,
-      () async {
-        // Skip transient tiles and let scrolling finish before requesting images.
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        Future<void> waitForIdle() async {
-          while (mounted && _requestId == requestId &&
-              (Scrollable.maybeOf(context)?.position.isScrollingNotifier.value ?? false)) {
-            await Future<void>.delayed(const Duration(milliseconds: 100));
-          }
-          if (!mounted || _requestId != requestId) {
-            throw const _WebPdfRenderCancelled();
-          }
+    _future = !_webPerformance.reduceEffects ? load() : () async {
+      // Wait outside the queue so scrolling tiles cannot block other requests.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      Future<void> waitForIdle() async {
+        while (mounted && _requestId == requestId &&
+            (Scrollable.maybeOf(context)?.position.isScrollingNotifier.value ?? false)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
         }
-        await waitForIdle();
-        final bytes = await load();
-        // Network completion must not trigger image decoding during a fling.
-        await waitForIdle();
-        return bytes;
-      },
-      priority: _WebPdfRenderPriority.foreground,
-    );
+        if (!mounted || _requestId != requestId) {
+          throw const _WebPdfRenderCancelled();
+        }
+      }
+
+      await waitForIdle();
+      final bytes = await _loads.schedule(
+        requestId,
+        load,
+        priority: _WebPdfRenderPriority.foreground,
+      );
+      // Network completion must not trigger image decoding during a fling.
+      await waitForIdle();
+      return bytes;
+    }();
     // Queued work may be cancelled before FutureBuilder is attached.
     unawaited(_future!.then<void>((_) {}, onError: (Object _, StackTrace __) {}));
   }

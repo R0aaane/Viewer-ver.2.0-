@@ -35,11 +35,47 @@ def test_mount_web_build_marks_entry_files_as_no_cache(tmp_path):
 
     index_response = client.get("/")
     assert index_response.headers["cache-control"] == NO_CACHE_HEADER_VALUE
-    assert index_response.headers["pragma"] == "no-cache"
-    assert index_response.headers["expires"] == "0"
+    assert "clear-site-data" not in index_response.headers
 
     main_response = client.get("/main.dart.js")
-    assert main_response.headers["cache-control"] == NO_CACHE_HEADER_VALUE
+    assert main_response.headers["cache-control"] == "no-cache"
+    assert "clear-site-data" not in main_response.headers
+
+    etag = main_response.headers["etag"]
+    unchanged = client.get("/main.dart.js", headers={"If-None-Match": etag})
+    assert unchanged.status_code == 304
+
+    (tmp_path / "main.dart.js").write_text("console.log('new build');", encoding="utf-8")
+    changed = client.get("/main.dart.js", headers={"If-None-Match": etag})
+    assert changed.status_code == 200
+    assert "new build" in changed.text
+
+
+def test_web_bundle_supports_gzip_and_conditional_requests(tmp_path):
+    _write_build(tmp_path)
+    source = "console.log('ok');" * 500
+    (tmp_path / "main.dart.js").write_text(source, encoding="utf-8")
+    app = FastAPI()
+    mount_web_build(app, tmp_path)
+    client = TestClient(app)
+
+    compressed = client.get("/main.dart.js", headers={"Accept-Encoding": "gzip"})
+    plain = client.get("/main.dart.js", headers={"Accept-Encoding": "identity"})
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert "content-encoding" not in plain.headers
+    assert compressed.text == plain.text == source
+    assert compressed.headers["etag"] == plain.headers["etag"]
+
+    cached = client.get(
+        "/main.dart.js",
+        headers={"Accept-Encoding": "gzip", "If-None-Match": compressed.headers["etag"]},
+    )
+    assert cached.status_code == 304
+    assert "accept-encoding" in cached.headers["vary"].lower()
+    ranged = client.get("/main.dart.js", headers={"Range": "bytes=0-9", "Accept-Encoding": "gzip"})
+    assert ranged.status_code == 206
+    assert "content-encoding" not in ranged.headers
+    assert ranged.text == source[:10]
 
 
 def test_mount_web_build_falls_back_for_spa_routes(tmp_path):

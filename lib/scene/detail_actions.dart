@@ -16,6 +16,35 @@ extension _DetailActions on _ImageDetailPageState {
     )));
   }
 
+  Future<void> _openReferenceGeneration() async {
+    final item = _item;
+    final page = _isPdf ? _page : 1;
+    final settings = widget.tagService.settings;
+    final source = jsonEncode([settings.mediaPreferenceKey('generation-reference'), item.id]);
+    try {
+      final tags = _loadedTagItemId == item.id
+          ? _tags : await widget.tagService.listTagsForItem(item.id, item: item);
+      if (!mounted) return;
+      final authors = tags.where((entry) => entry.tag.category == TagCategory.artist)
+          .map((entry) => entry.tag.name.trim()).where((name) => name.isNotEmpty).toSet().toList();
+      await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => GenerationChatPage(
+        initialReference: GenerationChatReference(
+          source: source,
+          title: item.displayName,
+          page: page,
+          authors: authors,
+          image: () => widget.repo.renderStaticPageBytes(item, page, maxWidth: 1600),
+        ),
+        loadArtists: () async => (await widget.tagService.listTagsByCategory(TagCategory.artist))
+            .map((tag) => tag.name).toSet().toList(),
+      )));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('参照元のタグを読み込めませんでした。接続を確認してください')),
+      );
+    }
+  }
+
   Future<void> _popWithResult() async {
     if (_leaving) return;
     debugPrint('[detail-back] back pressed item=${_item.id}');

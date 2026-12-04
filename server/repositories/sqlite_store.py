@@ -333,6 +333,27 @@ class SqliteStore:
             rows = cur.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
+    def page_media_records_by_kind(
+        self, *, kind: str, folder_prefix: str | None, limit: int, offset: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        predicate = "is_deleted = 0 AND kind = ?"
+        params: list[Any] = [kind]
+        if folder_prefix:
+            predicate += " AND (normalized_full_path = ? OR normalized_full_path LIKE ?)"
+            params.extend((folder_prefix, f"{folder_prefix}\\%"))
+
+        with self._cursor() as cur:
+            total = cur.execute(
+                f"SELECT COUNT(*) FROM media_records WHERE {predicate}", params
+            ).fetchone()[0]
+            rows = cur.execute(
+                f"SELECT * FROM media_records WHERE {predicate}"
+                " ORDER BY folder_raw COLLATE NOCASE, display_name COLLATE NOCASE"
+                " LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
     def ensure_media_stats(self, media_ids: list[str], *, added_at: str) -> None:
         unique_ids = list(
             dict.fromkeys(

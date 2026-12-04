@@ -127,6 +127,8 @@ extension _DetailWidgets on _ImageDetailPageState {
             switch (action) {
               case _DetailMenuAction.analyzeImage:
                 _openImagePrompt();
+              case _DetailMenuAction.referenceGeneration:
+                _openReferenceGeneration();
               case _DetailMenuAction.favorite:
                 _toggleFavorite();
               case _DetailMenuAction.bookmark:
@@ -140,6 +142,12 @@ extension _DetailWidgets on _ImageDetailPageState {
             }
           },
           itemBuilder: (_) => [
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows &&
+                (_isPdf || _item.kind == MediaKind.image))
+              const PopupMenuItem(
+                value: _DetailMenuAction.referenceGeneration,
+                child: Text('この画像を参考に生成'),
+              ),
             if (_isPdf || _item.kind == MediaKind.image)
               PopupMenuItem(
                 value: _DetailMenuAction.analyzeImage,

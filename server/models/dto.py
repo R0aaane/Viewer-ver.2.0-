@@ -197,6 +197,7 @@ class HitomiSearchResponse(BaseModel):
     items: list[HitomiSearchResultDto]
     total: int
     limit: int
+    offset: int
 
 
 class RescanRequest(BaseModel):
