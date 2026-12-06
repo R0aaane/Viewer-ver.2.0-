@@ -236,6 +236,32 @@ extension _DetailActions on _ImageDetailPageState {
     _favChanged = true;
   }
 
+  Future<void> _addRangeBookmark() async {
+    final total = _resolvedPdfPageCount;
+    if (total == null) return;
+    final item = _item;
+    final page = _page;
+    final title = _displayTitle;
+    try {
+      final store = await widget.tagService.pdfRangeBookmarks();
+      if (!mounted || _item.id != item.id) return;
+      await showPdfRangeBookmarkDialog(
+        context,
+        store: store,
+        mediaId: item.id,
+        folder: item.folderRaw,
+        sourceTitle: title,
+        currentPage: page,
+        totalPages: total,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('範囲ブックマークを開けませんでした')),
+      );
+    }
+  }
+
   Future<void> _toggleBookmark() async {
     if (!_isPdf) return;
     final next = !_isBookmarked;
@@ -324,6 +350,7 @@ extension _DetailActions on _ImageDetailPageState {
   }
 
   void _schedulePersistCurrentActivity() {
+    if (widget.rangeBookmark != null) return;
     if (_isPdf && !_canPersistReadingProgress && !_hasMovedPdfPageSinceLoad) {
       return;
     }
@@ -336,7 +363,7 @@ extension _DetailActions on _ImageDetailPageState {
 
   Future<void> _persistCurrentActivity({bool force = false}) async {
     final item = _item;
-    if (item.kind != MediaKind.pdf) {
+    if (item.kind != MediaKind.pdf || widget.rangeBookmark != null) {
       return;
     }
     if (!force && !_canPersistReadingProgress && !_hasMovedPdfPageSinceLoad) {

@@ -1,7 +1,12 @@
 ﻿import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from server.api.routes_tags import router as tags_router
 from server.repositories.sqlite_store import SqliteStore
 from server.services.metadata_store import MetadataStore, SearchQuery, build_media_id
 
@@ -82,6 +87,48 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
         self.assertEqual((items, total), ([], 2))
         items, total = self.store.search_media(SearchQuery(kind='pdf', name='a.pdf'))
         self.assertEqual((items[0]['mediaId'], total), (first, 1))
+
+    def test_host_pdf_range_bookmarks_are_shared_and_persistent(self) -> None:
+        pdf_id = self._insert_media('sample.pdf', kind='pdf')
+        app = FastAPI()
+        app.include_router(tags_router)
+        app.state.settings = SimpleNamespace(auth_token='test-token')
+        app.state.metadata_store = self.store
+        headers = {'Authorization': 'Bearer test-token'}
+        writer = TestClient(app, headers=headers)
+        reader = TestClient(app, headers=headers)
+        path = '/pdf-range-bookmarks'
+        payload = {'mediaId': pdf_id, 'title': ' 見返す場面 ', 'firstPage': 6, 'lastPage': 18}
+
+        self.assertEqual(TestClient(app).get(path).status_code, 401)
+        for invalid in ({'title': ' '}, {'firstPage': 19}, {'firstPage': 0}):
+            self.assertEqual(writer.post(path, json=payload | invalid).status_code, 422)
+        self.assertEqual(
+            writer.post(path, json=payload | {'mediaId': self.media_id_1}).status_code, 404
+        )
+
+        alias = str(self.library_dir / 'sample.pdf')
+        self.assertEqual(writer.post(path, json=payload | {
+            'mediaId': alias, 'identity': {'aliases': [alias]},
+        }).status_code, 200)
+        self.assertEqual(writer.post(path, json=payload).status_code, 200)
+        self.assertEqual(writer.post(path, json=payload | {
+            'title': '別の場面', 'firstPage': 4, 'lastPage': 4,
+        }).status_code, 200)
+
+        reopened = SqliteStore(self.db_path)
+        self.addCleanup(reopened.close)
+        reopened.init_schema()
+        app.state.metadata_store = MetadataStore(reopened)
+        items = reader.get(path).json()['items']
+        self.assertEqual(len(items), 2)
+        saved = items[1]
+        self.assertEqual((saved['title'], saved['firstPage'], saved['lastPage']),
+                         ('見返す場面', 6, 18))
+        self.assertEqual(saved['media']['mediaId'], pdf_id)
+        self.assertEqual(reader.delete(f"{path}/{saved['id']}").status_code, 200)
+        self.assertEqual(len(writer.get(path).json()['items']), 1)
+        self.assertEqual(writer.get('/favorites').json()['items'], [])
 
     def test_creates_new_tag_when_host_has_no_match(self) -> None:
         self.store.add_tags_to_media(

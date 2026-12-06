@@ -790,20 +790,34 @@ extension _GalleryGridView on _GalleryGridPageState {
                   message: 'タグなし一覧はメタデータが取得できたときだけ表示されます。',
                 ),
               ),
-        _loadingFavAll
-            ? _buildRefreshableStatusBody(
-                onRefresh: _handlePullToRefresh,
-                child: _buildLoadingBody(
-                  title: 'お気に入りを集計しています',
-                  message: '登録済みのお気に入りを確認しています。',
-                ),
-              )
-            : _buildGrid(
-                favoriteItems,
-                showFolderLabel: true,
-                showPager: false,
-                onRefresh: _handlePullToRefresh,
+        Column(
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _openPdfRangeBookmarks,
+                icon: const Icon(Icons.bookmarks_outlined),
+                label: const Text(pdfRangeBookmarksLabel),
               ),
+            ),
+            Expanded(
+              child: _loadingFavAll
+                  ? _buildRefreshableStatusBody(
+                      onRefresh: _handlePullToRefresh,
+                      child: _buildLoadingBody(
+                        title: 'お気に入りを集計しています',
+                        message: '登録済みのお気に入りを確認しています。',
+                      ),
+                    )
+                  : _buildGrid(
+                      favoriteItems,
+                      showFolderLabel: true,
+                      showPager: false,
+                      onRefresh: _handlePullToRefresh,
+                    ),
+            ),
+          ],
+        ),
       ],
     );
   }

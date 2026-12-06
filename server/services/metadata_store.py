@@ -837,6 +837,30 @@ class MetadataStore:
     def list_media_ratings(self) -> dict[str, int]:
         return self._db.list_media_ratings()
 
+    def list_pdf_range_bookmarks(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": str(row["bookmark_id"]),
+                "title": row["title"],
+                "firstPage": row["first_page"],
+                "lastPage": row["last_page"],
+                "media": self._row_to_media_dict(row),
+            }
+            for row in self._db.list_pdf_range_bookmarks()
+        ]
+
+    def save_pdf_range_bookmark(
+        self, media_id: str, title: str, first_page: int, last_page: int,
+        *, identity: dict[str, Any] | None = None,
+    ) -> None:
+        record = self.resolve_media_record(media_id, identity=identity)
+        if record["is_deleted"] or record["kind"] != "pdf":
+            raise not_found("PDF was not found")
+        self._db.save_pdf_range_bookmark(record["media_id"], title, first_page, last_page)
+
+    def remove_pdf_range_bookmark(self, bookmark_id: int) -> None:
+        self._db.remove_pdf_range_bookmark(bookmark_id)
+
     def list_rated_media_items(self, rating: int) -> list[dict[str, Any]]:
         items = [
             self._row_to_media_dict(row)

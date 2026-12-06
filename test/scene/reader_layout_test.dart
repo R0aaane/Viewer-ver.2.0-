@@ -14,6 +14,7 @@ import 'package:pdf_viewer/repository/mediaRepository.dart';
 import 'package:pdf_viewer/scene/detailImage.dart';
 import 'package:pdf_viewer/scene/gridGallery.dart';
 import 'package:pdf_viewer/services/host_api_server_service.dart';
+import 'package:pdf_viewer/services/pdf_range_bookmark_store.dart';
 import 'package:pdf_viewer/scene/widgets/inspector_pane.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,6 +47,9 @@ class _Repository extends Fake implements MediaRepository {
   }
 
   final Uint8List bytes = _testImage();
+
+  @override
+  Future<int> getPageCount(MediaItem item) async => 20;
 
   @override
   Future<FolderHandle> getAppLibraryFolder() async => FolderHandle('test');
@@ -150,6 +154,55 @@ class _Tags extends Fake implements TagService {
 }
 
 void main() {
+  testWidgets('PDF range starts on its first page and stops at its last', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageDetailPage(
+          repo: _Repository(),
+          tagService: _Tags(),
+          initialIndex: 0,
+          items: const [
+            MediaItem(
+              id: 'fixture',
+              displayName: 'Fixture.pdf',
+              kind: MediaKind.pdf,
+              folderRaw: 'test',
+            ),
+          ],
+          rangeBookmark: const PdfRangeBookmark(
+            key: 'bookmark',
+            mediaId: 'fixture',
+            folder: 'test',
+            sourceTitle: 'Fixture',
+            title: '見返す場面',
+            firstPage: 6,
+            lastPage: 8,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder pageButton(String tooltip) => find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == tooltip,
+    );
+    final previous = pageButton('前');
+    final next = pageButton('次');
+    expect(find.text('見返す場面'), findsOneWidget);
+    expect(find.text('6/20'), findsOneWidget);
+    expect(tester.widget<IconButton>(previous).onPressed, isNull);
+    for (final page in [7, 8]) {
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('$page/20'), findsOneWidget);
+    }
+    expect(tester.widget<IconButton>(next).onPressed, isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   for (final width in [360.0, 1280.0]) {
     testWidgets('home and library inspector at $width', (tester) async {
       SharedPreferences.setMockInitialValues({});

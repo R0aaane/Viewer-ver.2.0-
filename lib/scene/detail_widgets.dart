@@ -81,7 +81,11 @@ extension _DetailWidgets on _ImageDetailPageState {
   PreferredSizeWidget _buildReaderAppBar() {
     final wide = _isWideLayout(context);
     return AppBar(
-      title: Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        widget.rangeBookmark?.title ?? _displayTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       leading: IconButton(
         tooltip: '戻る',
         icon: const Icon(Icons.arrow_back),
@@ -115,6 +119,12 @@ extension _DetailWidgets on _ImageDetailPageState {
                 _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
               ),
             ),
+          if (_isPdf)
+            IconButton(
+              tooltip: addPdfRangeBookmarkLabel,
+              onPressed: _resolvedPdfPageCount == null ? null : _addRangeBookmark,
+              icon: const Icon(Icons.bookmark_add_outlined),
+            ),
           IconButton(
             tooltip: 'フルスクリーン',
             onPressed: _toggleFullscreen,
@@ -133,6 +143,8 @@ extension _DetailWidgets on _ImageDetailPageState {
                 _toggleFavorite();
               case _DetailMenuAction.bookmark:
                 _toggleBookmark();
+              case _DetailMenuAction.rangeBookmark:
+                _addRangeBookmark();
               case _DetailMenuAction.fullscreen:
                 _toggleFullscreen();
               case _DetailMenuAction.delete:
@@ -162,6 +174,12 @@ extension _DetailWidgets on _ImageDetailPageState {
                 PopupMenuItem(
                   value: _DetailMenuAction.bookmark,
                   child: Text(_isBookmarked ? 'しおりを外す' : 'しおりを挟む'),
+                ),
+              if (_isPdf)
+                PopupMenuItem(
+                  value: _DetailMenuAction.rangeBookmark,
+                  enabled: _resolvedPdfPageCount != null,
+                  child: const Text(addPdfRangeBookmarkLabel),
                 ),
               const PopupMenuItem(
                 value: _DetailMenuAction.fullscreen,

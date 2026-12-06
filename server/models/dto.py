@@ -170,6 +170,26 @@ class FavoriteMediaListResponse(BaseModel):
     items: list[MediaItemDto] = Field(default_factory=list)
 
 
+class SavePdfRangeBookmarkRequest(BaseModel):
+    mediaId: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    firstPage: int = Field(gt=0, le=2147483647, strict=True)
+    lastPage: int = Field(gt=0, le=2147483647, strict=True)
+    identity: ResolvedIdentityDto | None = None
+
+
+class PdfRangeBookmarkDto(BaseModel):
+    id: str
+    title: str
+    firstPage: int
+    lastPage: int
+    media: MediaItemDto
+
+
+class PdfRangeBookmarksResponse(BaseModel):
+    items: list[PdfRangeBookmarkDto]
+
+
 class SearchResponse(BaseModel):
     items: list[MediaItemDto]
     total: int

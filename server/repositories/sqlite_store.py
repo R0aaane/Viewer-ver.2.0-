@@ -132,6 +132,15 @@ class SqliteStore:
                 CREATE INDEX IF NOT EXISTS idx_media_favorites_updated_at
                     ON media_favorites(updated_at);
 
+                CREATE TABLE IF NOT EXISTS pdf_range_bookmarks (
+                    bookmark_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    media_id TEXT NOT NULL REFERENCES media_records(media_id) ON DELETE CASCADE,
+                    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+                    first_page INTEGER NOT NULL CHECK (first_page > 0),
+                    last_page INTEGER NOT NULL CHECK (last_page >= first_page),
+                    UNIQUE (media_id, title, first_page, last_page)
+                );
+
                 CREATE TABLE IF NOT EXISTS media_ratings (
                     media_id TEXT PRIMARY KEY,
                     rating INTEGER NOT NULL CHECK (rating BETWEEN 3 AND 5),
@@ -824,6 +833,40 @@ class SqliteStore:
                     (media_id,),
                 )
 
+    def list_pdf_range_bookmarks(self) -> list[dict[str, Any]]:
+        with self._cursor() as cur:
+            rows = cur.execute(
+                """
+                SELECT records.*, bookmarks.bookmark_id, bookmarks.title,
+                       bookmarks.first_page, bookmarks.last_page
+                  FROM pdf_range_bookmarks AS bookmarks
+                  JOIN media_records AS records USING (media_id)
+                 WHERE records.is_deleted = 0 AND records.kind = 'pdf'
+              ORDER BY bookmarks.bookmark_id DESC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_pdf_range_bookmark(
+        self, media_id: str, title: str, first_page: int, last_page: int
+    ) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO pdf_range_bookmarks (media_id, title, first_page, last_page)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (media_id, title, first_page, last_page) DO NOTHING
+                """,
+                (media_id, title, first_page, last_page),
+            )
+
+    def remove_pdf_range_bookmark(self, bookmark_id: int) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                "DELETE FROM pdf_range_bookmarks WHERE bookmark_id = ?",
+                (bookmark_id,),
+            )
+
     def list_media_ratings(self) -> dict[str, int]:
         with self._cursor() as cur:
             rows = cur.execute(
@@ -1092,6 +1135,18 @@ class SqliteStore:
                     "DELETE FROM media_favorites WHERE media_id = ?",
                     (old_media_id,),
                 )
+
+            cur.execute(
+                """
+                UPDATE OR IGNORE pdf_range_bookmarks SET media_id = ?
+                 WHERE media_id = ?
+                """,
+                (new_media_id, old_media_id),
+            )
+            cur.execute(
+                "DELETE FROM pdf_range_bookmarks WHERE media_id = ?",
+                (old_media_id,),
+            )
 
             rating_row = cur.execute(
                 "SELECT rating, updated_at FROM media_ratings WHERE media_id = ?",

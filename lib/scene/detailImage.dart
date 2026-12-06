@@ -19,9 +19,11 @@ import '../models/tag.dart';
 import '../services/app_reading_progress_service.dart';
 import '../services/controller_navigation_service.dart';
 import '../services/item_name_service.dart';
+import '../services/pdf_range_bookmark_store.dart';
 import '../services/epub_text_extractor.dart';
 import '../widgets/controller_focusable.dart';
 import 'widgets/scene_ui.dart';
+import 'widgets/pdf_range_bookmarks.dart';
 import 'widgets/inspector_pane.dart';
 import 'rename_item_dialog.dart';
 import 'image_prompt_page.dart';
@@ -115,6 +117,10 @@ class _ImageDetailPageState extends State<ImageDetailPage>
 
   MediaItem get _item => _items[_index];
   bool get _isPdf => _item.kind == MediaKind.pdf;
+  int get _firstPdfPage =>
+      (widget.rangeBookmark?.firstPage ?? 1).clamp(1, _totalPages);
+  int get _lastPdfPage =>
+      (widget.rangeBookmark?.lastPage ?? _totalPages).clamp(1, _totalPages);
   bool get _isEpub => _item.kind == MediaKind.epub;
   bool get _canRenameCurrentItem => widget.repo.capabilities.canRename;
   String get _displayTitle =>
@@ -131,9 +137,10 @@ class _ImageDetailPageState extends State<ImageDetailPage>
 
     _items = widget.items;
     _index = widget.initialIndex;
-    _page = widget.initialPdfPage ?? 1;
-    _pendingInitialPdfPage = widget.initialPdfPage;
-    _preferInitialPdfPage = widget.initialPdfPage != null;
+    _pendingInitialPdfPage =
+        widget.rangeBookmark?.firstPage ?? widget.initialPdfPage;
+    _page = _pendingInitialPdfPage ?? 1;
+    _preferInitialPdfPage = _pendingInitialPdfPage != null;
     _readerController = DetailReaderController(
       repo: widget.repo,
       initialIndex: widget.initialIndex,

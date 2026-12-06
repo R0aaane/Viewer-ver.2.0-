@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from contextlib import nullcontext
 
 from server.models.dto import (
@@ -11,7 +11,9 @@ from server.models.dto import (
     FavoriteMediaListResponse,
     ItemTagsResponse,
     MergeTagMasterRequest,
+    PdfRangeBookmarksResponse,
     RatingListResponse,
+    SavePdfRangeBookmarkRequest,
     SetFavoriteRequest,
     SetRatingRequest,
     TagListResponse,
@@ -120,6 +122,31 @@ def set_favorite(
     identity = payload.identity.model_dump(exclude_none=True) if payload.identity else None
     return _edit(request, media_id, identity, payload.expectedVersion,
                  lambda: request.app.state.metadata_store.set_media_favorite(media_id, payload.isFavorite, identity=identity), payload.expectedEpoch)
+
+
+@router.get("/pdf-range-bookmarks", response_model=PdfRangeBookmarksResponse)
+def list_pdf_range_bookmarks(request: Request) -> PdfRangeBookmarksResponse:
+    return PdfRangeBookmarksResponse(
+        items=request.app.state.metadata_store.list_pdf_range_bookmarks()
+    )
+
+
+@router.post("/pdf-range-bookmarks")
+def save_pdf_range_bookmark(request: Request, payload: SavePdfRangeBookmarkRequest):
+    title = payload.title.strip()
+    if not title or payload.firstPage > payload.lastPage:
+        raise HTTPException(status_code=422, detail="Invalid PDF range bookmark")
+    identity = payload.identity.model_dump(exclude_none=True) if payload.identity else None
+    request.app.state.metadata_store.save_pdf_range_bookmark(
+        payload.mediaId, title, payload.firstPage, payload.lastPage, identity=identity
+    )
+    return {"ok": True}
+
+
+@router.delete("/pdf-range-bookmarks/{bookmark_id}")
+def remove_pdf_range_bookmark(request: Request, bookmark_id: int):
+    request.app.state.metadata_store.remove_pdf_range_bookmark(bookmark_id)
+    return {"ok": True}
 
 
 @router.get("/ratings", response_model=RatingListResponse)

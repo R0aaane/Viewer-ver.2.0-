@@ -6,7 +6,16 @@ enum ReaderFitMode { vertical, horizontal, contain }
 
 enum _ReadingDirection { rightToLeft, leftToRight }
 
-enum _DetailMenuAction { delete, deletePdfPage, analyzeImage, referenceGeneration, favorite, bookmark, fullscreen }
+enum _DetailMenuAction {
+  delete,
+  deletePdfPage,
+  analyzeImage,
+  referenceGeneration,
+  favorite,
+  bookmark,
+  rangeBookmark,
+  fullscreen,
+}
 
 enum _TagSuggestionTab { recommended, recent, all }
 
@@ -41,6 +50,7 @@ class ImageDetailPage extends StatefulWidget {
   final List<MediaItem> items;
   final int initialIndex;
   final int? initialPdfPage;
+  final PdfRangeBookmark? rangeBookmark;
   final String? initialPreloadItemId;
   final Future<int>? initialPageCountFuture;
   final Future<Uint8List>? initialReaderBytesFuture;
@@ -52,6 +62,7 @@ class ImageDetailPage extends StatefulWidget {
     required this.items,
     required this.initialIndex,
     this.initialPdfPage,
+    this.rangeBookmark,
     this.initialPreloadItemId,
     this.initialPageCountFuture,
     this.initialReaderBytesFuture,

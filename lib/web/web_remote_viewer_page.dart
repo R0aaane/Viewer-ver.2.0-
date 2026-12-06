@@ -20,10 +20,12 @@ import '../widgets/gallery_tag_picker.dart';
 import '../widgets/hitomi_search_controls.dart';
 import '../scene/generated_gallery_page.dart';
 import '../scene/widgets/inspector_pane.dart';
+import '../scene/widgets/pdf_range_bookmarks.dart';
 import '../scene/widgets/reading_resume_card.dart';
 import '../repository/mediaRepository.dart';
 import '../services/app_settings_service.dart';
 import '../services/item_name_service.dart';
+import '../services/pdf_range_bookmark_store.dart';
 import '../services/reading_progress_service.dart';
 import 'hitomi_import_match.dart';
 import 'web_remote_api_client.dart';
@@ -398,7 +400,7 @@ class _WebGamepadNavigationShellState
 
 const String _fallbackWebViewerVersion = String.fromEnvironment(
   'PDF_VIEWER_APP_VERSION',
-  defaultValue: '1.0.261+271',
+  defaultValue: '1.0.262+272',
 );
 
 class WebRemoteViewerPage extends StatefulWidget {
@@ -1859,16 +1861,19 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   Future<void> _openPdfViewerPage(
     WebRemoteEntry entry, {
     int? initialPage,
+    PdfRangeBookmark? rangeBookmark,
+    BuildContext? navigationContext,
   }) async {
     final client = _client;
     if (!mounted || client == null || !entry.isPdf) return;
     unawaited(_recordEntryView(entry));
-    await Navigator.of(context).push<void>(
+    await Navigator.of(navigationContext ?? context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => WebPdfViewerPage(
           client: client,
           entry: entry,
           initialPage: initialPage,
+          rangeBookmark: rangeBookmark,
           rating: _ratingForEntry(entry),
           onRatingChanged: (rating) => _setRatingForEntry(entry, rating),
           onOpenDetail: () => _openDetailPage(entry, allowOpenPdfViewer: false),
@@ -3348,6 +3353,44 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     await _loadEntries();
   }
 
+  Future<void> _openPdfRangeBookmarks() async {
+    final client = _client;
+    if (client == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PdfRangeBookmarksPage(
+          store: client.pdfRangeBookmarks,
+          loadThumbnail: (bookmark) => client.fetchThumbnail(
+            bookmark.mediaId,
+            width: 144,
+            height: 192,
+            page: bookmark.firstPage,
+          ),
+          onOpenBookmark: (listContext, bookmark) async {
+            if (!mounted || _client != client) return false;
+            final entry = WebRemoteEntry(
+              entryId: bookmark.mediaId,
+              displayName: bookmark.sourceTitle,
+              folderRaw: bookmark.folder,
+              kind: 'pdf',
+              mediaId: bookmark.mediaId,
+              fullPath: bookmark.sourcePath,
+              sizeBytes: null,
+              modifiedAt: null,
+              stats: null,
+            );
+            await _openPdfViewerPage(
+              entry,
+              rangeBookmark: bookmark,
+              navigationContext: listContext,
+            );
+            return true;
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildWebHomeMyListSection(List<WebRemoteEntry> entries) {
     final kind = _homeMyListKind;
     final listEntries = _webHomeMyListEntries(entries, kind,
@@ -3406,6 +3449,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                     selected: option == kind,
                     onSelected: (_) => setState(() => _homeMyListKind = option),
                   ),
+                ActionChip(
+                  avatar: const Icon(Icons.bookmarks_outlined),
+                  label: const Text(pdfRangeBookmarksLabel),
+                  onPressed: _client == null ? null : _openPdfRangeBookmarks,
+                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -7648,6 +7696,7 @@ class WebPdfViewerPage extends StatefulWidget {
   final WebRemoteApiClient client;
   final WebRemoteEntry entry;
   final int? initialPage;
+  final PdfRangeBookmark? rangeBookmark;
   final int? rating;
   final Future<void> Function(int? rating)? onRatingChanged;
   final Future<void> Function()? onOpenDetail;
@@ -7658,6 +7707,7 @@ class WebPdfViewerPage extends StatefulWidget {
     required this.client,
     required this.entry,
     this.initialPage,
+    this.rangeBookmark,
     this.rating,
     this.onRatingChanged,
     this.onOpenDetail,
@@ -7961,6 +8011,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
       _keptPageNumbers().contains(pageNumber);
 
   void _schedulePersistCurrentActivity() {
+    if (widget.rangeBookmark != null) return;
     if (!_canPersistReadingProgress && !_hasMovedPageSinceLoad) {
       return;
     }
@@ -7972,6 +8023,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   }
 
   Future<void> _persistCurrentActivity({bool force = false}) async {
+    if (widget.rangeBookmark != null) return;
     final mediaId = widget.entry.mediaId?.trim();
     if (mediaId == null || mediaId.isEmpty) {
       return;
@@ -8042,10 +8094,9 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     setState(() {
       _loading = true;
       _loadError = null;
-      _page = widget.initialPage != null && widget.initialPage! > 0
-          ? widget.initialPage!
-          : 1;
-      _totalPages = 1;
+      _page = widget.rangeBookmark?.firstPage ??
+          max(1, widget.initialPage ?? 1);
+      _totalPages = widget.rangeBookmark?.lastPage ?? 1;
       _pageCountReliable = false;
       _leftFuture = null;
       _rightFuture = null;
@@ -8083,13 +8134,14 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         return;
       }
       final savedTotalPages = progress?.totalPages;
-      final effectivePage = !_hasMovedPageSinceLoad && progress != null
+      final effectivePage = !_hasMovedPageSinceLoad && progress != null &&
+              widget.rangeBookmark == null
           ? (progress.isCompleted ? 1 : progress.currentPage)
           : _page;
       setState(() {
         _twoPage = twoPage ?? _twoPage;
         _page = effectivePage < 1 ? 1 : effectivePage;
-        _totalPages = max(_page, savedTotalPages ?? 1);
+        _totalPages = max(_page, widget.rangeBookmark?.lastPage ?? savedTotalPages ?? 1);
         _syncPageFutures();
       });
 
@@ -8127,13 +8179,14 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
       final effectiveTotalPages = pageCountInfo.isReliable ? pageCountInfo.count : [
         pageCountInfo.count.clamp(1, 1 << 30),
         if (savedTotalPages != null && savedTotalPages > 0) savedTotalPages,
+        if (widget.rangeBookmark case final bookmark?) bookmark.lastPage,
       ].reduce((left, right) => left > right ? left : right);
       setState(() {
         _totalPages = effectiveTotalPages;
         _pageCountReliable =
             pageCountInfo.isReliable ||
             (savedTotalPages != null && savedTotalPages > 0);
-        _page = _page.clamp(1, _totalPages);
+        _page = _page.clamp(_firstPdfPage, _lastPdfPage);
         _canPersistReadingProgress = true;
         _syncPageFutures();
       });
@@ -8242,7 +8295,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     _leftFuture = _isRatingPage(_page) ? null : _loadPageBytes(_page);
     if (_twoPage) {
       final nextPage = _page + 1;
-      _rightFuture = nextPage <= _totalPages ? _loadPageBytes(nextPage) : null;
+      _rightFuture = nextPage <= _lastPdfPage ? _loadPageBytes(nextPage) : null;
     } else {
       _rightFuture = null;
     }
@@ -8291,13 +8344,24 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
 
   int get _ratingPage => _totalPages + 1;
 
-  bool _isRatingPage(int page) => _pageCountReliable && page == _ratingPage;
+  int get _firstPdfPage =>
+      (widget.rangeBookmark?.firstPage ?? 1).clamp(1, _totalPages);
+
+  int get _lastPdfPage =>
+      (widget.rangeBookmark?.lastPage ?? _totalPages).clamp(1, _totalPages);
+
+  int get _lastSelectablePage =>
+      widget.rangeBookmark == null && _pageCountReliable
+      ? _ratingPage
+      : _lastPdfPage;
+
+  bool _isRatingPage(int page) =>
+      widget.rangeBookmark == null && _pageCountReliable && page == _ratingPage;
 
   void _setCurrentPage(int page) {
     setState(() {
       _hasMovedPageSinceLoad = true;
-      final maxPage = _pageCountReliable ? _ratingPage : _totalPages;
-      _page = page.clamp(1, maxPage);
+      _page = page.clamp(_firstPdfPage, _lastSelectablePage);
       _syncPageFutures();
     });
     _schedulePersistCurrentActivity();
@@ -8384,6 +8448,10 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   void _next() {
     final step = _twoPage && _rightFuture == null ? 1 : (_twoPage ? 2 : 1);
     final next = _page + step;
+    if (widget.rangeBookmark != null) {
+      if (next <= _lastPdfPage) _setCurrentPage(next);
+      return;
+    }
     if (_pageCountReliable && next <= _ratingPage) {
       _setCurrentPage(next);
       return;
@@ -8400,7 +8468,8 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   void _prev() {
     final step = _twoPage && _rightFuture == null ? 1 : (_twoPage ? 2 : 1);
     final prev = _page - step;
-    if (prev >= 1) {
+    if (prev >= _firstPdfPage ||
+        (widget.rangeBookmark != null && _page > _firstPdfPage)) {
       _setCurrentPage(prev);
     }
   }
@@ -8801,16 +8870,36 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     );
   }
 
+  Future<void> _addRangeBookmark() async {
+    final mediaId = widget.entry.resolvedMediaId;
+    if (!_canAddRangeBookmark || mediaId == null) return;
+    await showPdfRangeBookmarkDialog(
+      context,
+      store: widget.client.pdfRangeBookmarks,
+      mediaId: mediaId,
+      folder: widget.entry.folderRaw,
+      sourceTitle: _entryDisplayTitle(widget.entry),
+      currentPage: _page,
+      totalPages: _totalPages,
+    );
+  }
+
+  bool get _canAddRangeBookmark =>
+      !_loading && _pageCountReliable && widget.entry.hasMediaId;
+
   Widget _buildPageSelector({required bool compact}) {
-    final totalPagesText = _pageCountReliable
+    final totalPagesText = widget.rangeBookmark != null
+        ? '$_firstPdfPage–$_lastPdfPage'
+        : _pageCountReliable
         ? '$_totalPages + 評価'
         : '$_totalPages+';
     final pageText = _isRatingPage(_page) ? '評価' : '$_page / $totalPagesText';
-    final selectedPage = _pageCountReliable
-        ? _page.clamp(1, _ratingPage)
-        : (_page <= _totalPages ? _page : _totalPages);
+    final selectedPage = _page.clamp(_firstPdfPage, _lastSelectablePage);
+    final selectableCount = _lastSelectablePage - _firstPdfPage + 1;
 
-    if (!_pageCountReliable || _totalPages <= 1) {
+    if ((widget.rangeBookmark == null &&
+            (!_pageCountReliable || _totalPages <= 1)) ||
+        selectableCount <= 1) {
       return Container(
         padding: EdgeInsets.symmetric(
           horizontal: compact ? 12 : 14,
@@ -8851,8 +8940,8 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
             fontWeight: FontWeight.w700,
           ),
           selectedItemBuilder: (context) =>
-              List<Widget>.generate(_ratingPage, (index) {
-                final pageNumber = index + 1;
+              List<Widget>.generate(selectableCount, (index) {
+                final pageNumber = index + _firstPdfPage;
                 return Align(
                   alignment: Alignment.centerLeft,
                   child: Padding(
@@ -8861,18 +8950,18 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                       vertical: compact ? 6 : 8,
                     ),
                     child: Text(
-                      pageNumber == _ratingPage
+                      _isRatingPage(pageNumber)
                           ? '評価'
-                          : '$pageNumber / $_totalPages',
+                          : '$pageNumber / ${widget.rangeBookmark != null ? totalPagesText : _totalPages}',
                     ),
                   ),
                 );
               }),
-          items: List<DropdownMenuItem<int>>.generate(_ratingPage, (index) {
-            final pageNumber = index + 1;
+          items: List<DropdownMenuItem<int>>.generate(selectableCount, (index) {
+            final pageNumber = index + _firstPdfPage;
             return DropdownMenuItem<int>(
               value: pageNumber,
-              child: Text(pageNumber == _ratingPage ? '評価' : 'ページ $pageNumber'),
+              child: Text(_isRatingPage(pageNumber) ? '評価' : 'ページ $pageNumber'),
             );
           }),
           onChanged: _loading
@@ -8920,10 +9009,12 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   }
 
   Widget _buildCompactViewerHeader(BuildContext context) {
-    final canPrev = _page > 1;
+    final canPrev = _page > _firstPdfPage;
     final canNext =
         !_loading &&
-        (!_pageCountReliable || _page + (_twoPage ? 2 : 1) <= _ratingPage);
+        (widget.rangeBookmark != null
+            ? _page + (_twoPage ? 2 : 1) <= _lastPdfPage
+            : !_pageCountReliable || _page + (_twoPage ? 2 : 1) <= _ratingPage);
     final canReturn =
         Navigator.of(context).canPop() || widget.onOpenDetail != null;
 
@@ -8974,25 +9065,38 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                   icon: const Icon(Icons.chevron_right_rounded),
                 ),
                 if (constraints.maxWidth < 400)
-                  PopupMenuButton<bool>(
+                  PopupMenuButton<int>(
                     tooltip: '表示オプション',
                     icon: const Icon(Icons.tune_outlined),
-                    onSelected: (focus) {
-                      if (focus) {
-                        setState(() => _focusReading = true);
-                      } else {
-                        _toggleTwoPage();
+                    onSelected: (option) {
+                      switch (option) {
+                        case 0:
+                          _toggleTwoPage();
+                        case 1:
+                          setState(() => _focusReading = true);
+                        case 2:
+                          _addRangeBookmark();
                       }
                     },
                     itemBuilder: (_) => [
                       PopupMenuItem(
-                        value: false,
+                        value: 0,
                         child: Text(_twoPage ? '見開きをオフ' : '見開きをオン'),
                       ),
-                      const PopupMenuItem(value: true, child: Text('集中表示')),
+                      const PopupMenuItem(value: 1, child: Text('集中表示')),
+                      PopupMenuItem(
+                        value: 2,
+                        enabled: _canAddRangeBookmark,
+                        child: const Text(addPdfRangeBookmarkLabel),
+                      ),
                     ],
                   )
                 else ...[
+                  IconButton(
+                    onPressed: _canAddRangeBookmark ? _addRangeBookmark : null,
+                    tooltip: addPdfRangeBookmarkLabel,
+                    icon: const Icon(Icons.bookmark_add_outlined),
+                  ),
                   IconButton(
                     onPressed: _toggleTwoPage,
                     tooltip: _twoPage ? '見開きをオフ' : '見開きをオン',

@@ -15,6 +15,7 @@ import '../repository/mediaRepository.dart';
 import '../models/tag.dart';
 import '../models/reading_progress.dart';
 import '../models/pdf_page_edit.dart';
+import '../services/pdf_range_bookmark_store.dart';
 import 'pdfjs_safety.dart';
 import 'pdfjs_runtime_config.dart';
 
@@ -1034,6 +1035,12 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     });
     return ratings;
   }
+
+  PdfRangeBookmarkStore get pdfRangeBookmarks => RemotePdfRangeBookmarkStore(
+    getJson: _getJson,
+    postJson: _postJson,
+    deleteJson: _deleteJson,
+  );
 
   Future<Set<String>> fetchFavoriteIds() async {
     final json = await _getJson('/favorites');

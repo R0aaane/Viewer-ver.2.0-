@@ -2301,6 +2301,14 @@ extension _GalleryHomeView on _GalleryGridPageState {
             ),
             const SizedBox(height: SceneSpace.x8),
           ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _openPdfRangeBookmarks,
+              icon: const Icon(Icons.bookmarks_outlined),
+              label: const Text(pdfRangeBookmarksLabel),
+            ),
+          ),
           SceneSectionHeader(title: 'ライブラリ'),
           Wrap(
             spacing: SceneSpace.x6,
@@ -2497,6 +2505,65 @@ extension _GalleryHomeView on _GalleryGridPageState {
     }
 
     _refreshHomeShowcasesAfterFrame('detail-home-pop');
+  }
+
+  Future<void> _openPdfRangeBookmarks() async {
+    final repo = widget.repo;
+    final tagService = widget.tagService;
+    try {
+      final store = await tagService.pdfRangeBookmarks();
+      if (!mounted) return;
+      MediaItem sourceItem(PdfRangeBookmark bookmark) => MediaItem(
+        id: bookmark.sourcePath ?? bookmark.mediaId,
+        displayName: bookmark.sourceTitle,
+        kind: MediaKind.pdf,
+        folderRaw: bookmark.folder,
+      );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PdfRangeBookmarksPage(
+            store: store,
+            loadThumbnail: (bookmark) => repo.renderStaticPageBytes(
+              sourceItem(bookmark),
+              bookmark.firstPage,
+              maxWidth: 144,
+            ),
+            onOpenBookmark: (listContext, bookmark) async {
+              final sourcePath = bookmark.sourcePath;
+              final MediaItem item;
+              if (sourcePath != null) {
+                item = sourceItem(bookmark);
+              } else {
+                final items = await repo.listMedia(FolderHandle(bookmark.folder));
+                final source = items.where(
+                  (item) => item.id == bookmark.mediaId && item.kind == MediaKind.pdf,
+                ).firstOrNull;
+                if (source == null) return false;
+                item = source;
+              }
+              if (!listContext.mounted) return false;
+              await Navigator.of(listContext).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => ImageDetailPage(
+                    repo: repo,
+                    tagService: tagService,
+                    items: [item],
+                    initialIndex: 0,
+                    rangeBookmark: bookmark,
+                  ),
+                ),
+              );
+              return true;
+            },
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('範囲ブックマーク一覧を開けませんでした')),
+      );
+    }
   }
 
   Future<void> _refreshAllFavoritesItems() async {

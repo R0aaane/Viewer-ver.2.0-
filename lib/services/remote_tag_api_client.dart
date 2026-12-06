@@ -6,6 +6,7 @@ import '../models/mediaItem.dart';
 import '../models/metadata_settings.dart';
 import '../models/tag.dart';
 import 'media_id_resolver.dart';
+import 'pdf_range_bookmark_store.dart';
 
 class MetadataException implements Exception {
   final String message;
@@ -213,6 +214,12 @@ class RemoteTagApiClient {
   Future<void> requestRescan() async {
     await _postJson('/rescan', const <String, dynamic>{});
   }
+
+  PdfRangeBookmarkStore get pdfRangeBookmarks => RemotePdfRangeBookmarkStore(
+    getJson: _getJson,
+    postJson: _postJson,
+    deleteJson: _deleteJson,
+  );
 
   Future<Set<String>> fetchFavoriteIds() async {
     final json = await _getJson('/favorites');

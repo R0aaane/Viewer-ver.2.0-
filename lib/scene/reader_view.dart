@@ -63,7 +63,7 @@ extension _ReaderView on _ImageDetailPageState {
     _readerController.syncFutures(
       item: item,
       page: _page,
-      totalPages: _totalPages,
+      totalPages: _lastPdfPage,
       twoPage: _twoPage,
       isPdf: _isPdf,
     );
@@ -73,7 +73,7 @@ extension _ReaderView on _ImageDetailPageState {
     setState(() {
       _hasMovedPdfPageSinceLoad = true;
       _atPdfCompletionPage = false;
-      _page = page.clamp(1, _totalPages);
+      _page = page.clamp(_firstPdfPage, _lastPdfPage);
       _syncReaderFutures(_item);
     });
     _schedulePersistCurrentActivity();
@@ -98,7 +98,7 @@ extension _ReaderView on _ImageDetailPageState {
       setState(() {
         _totalPages = total < 1 ? 1 : total;
         _resolvedPdfPageCount = _totalPages;
-        _page = _page.clamp(1, _totalPages);
+        _page = _page.clamp(_firstPdfPage, _lastPdfPage);
         _syncReaderFutures(item);
       });
       _schedulePersistCurrentActivity();
@@ -129,6 +129,10 @@ extension _ReaderView on _ImageDetailPageState {
     try {
       final entry = await _readingProgressService.fetchProgressForItem(item);
       if (!_isCurrentLoad(loadVersion, item)) {
+        return;
+      }
+      if (widget.rangeBookmark != null) {
+        setState(() => _isBookmarked = entry?.isBookmarked ?? false);
         return;
       }
 
@@ -261,9 +265,9 @@ extension _ReaderView on _ImageDetailPageState {
       if (_atPdfCompletionPage) return;
       final step = _twoPage ? 2 : 1;
       final next = _page + step;
-      if (next <= _totalPages) {
+      if (next <= _lastPdfPage) {
         _setCurrentPdfPage(next);
-      } else {
+      } else if (widget.rangeBookmark == null) {
         _showPdfCompletionPage();
       }
     } else {
@@ -286,8 +290,10 @@ extension _ReaderView on _ImageDetailPageState {
       }
       final step = _twoPage ? 2 : 1;
       final prev = _page - step;
-      if (prev >= 1) {
+      if (prev >= _firstPdfPage) {
         _setCurrentPdfPage(prev);
+      } else if (widget.rangeBookmark != null && _page > _firstPdfPage) {
+        _setCurrentPdfPage(_firstPdfPage);
       }
     } else {
       if (_index > 0) {
@@ -779,9 +785,13 @@ extension _ReaderView on _ImageDetailPageState {
   }
 
   Widget _topReaderControls() {
-    final canPrev = _isPdf ? (_atPdfCompletionPage || _page > 1) : (_index > 0);
+    final canPrev = _isPdf
+        ? (_atPdfCompletionPage || _page > _firstPdfPage)
+        : (_index > 0);
     final canNext = _isPdf
-        ? !_atPdfCompletionPage
+        ? !_atPdfCompletionPage &&
+              (widget.rangeBookmark == null ||
+                  _page + (_twoPage ? 2 : 1) <= _lastPdfPage)
         : (_index < _items.length - 1);
 
     final pageText = _isPdf && _atPdfCompletionPage
@@ -884,8 +894,9 @@ extension _ReaderView on _ImageDetailPageState {
         if (_isPdf)
           _PdfPageSelector(
             page: _page,
-            totalPages: _totalPages,
-            onChanged: _totalPages <= 1
+            firstPage: _firstPdfPage,
+            lastPage: _lastPdfPage,
+            onChanged: _firstPdfPage == _lastPdfPage
                 ? null
                 : (value) {
                     if (value == null || value == _page) {
@@ -899,7 +910,8 @@ extension _ReaderView on _ImageDetailPageState {
   }
 
   Widget _buildPdfThumbGrid(MediaItem item) {
-    final total = _totalPages;
+    final first = _firstPdfPage;
+    final total = _lastPdfPage - first + 1;
 
     return SliverGrid(
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -909,7 +921,7 @@ extension _ReaderView on _ImageDetailPageState {
         childAspectRatio: 0.75,
       ),
       delegate: SliverChildBuilderDelegate((context, i) {
-        final page = i + 1;
+        final page = i + first;
 
         return ControllerFocusable(
           debugLabel: 'detail-thumb-$page',
@@ -1021,12 +1033,14 @@ class _ExitFullscreenIntent extends Intent {
 /// widget for every PDF page on unrelated reader state updates.
 class _PdfPageSelector extends StatefulWidget {
   final int page;
-  final int totalPages;
+  final int firstPage;
+  final int lastPage;
   final ValueChanged<int?>? onChanged;
 
   const _PdfPageSelector({
     required this.page,
-    required this.totalPages,
+    required this.firstPage,
+    required this.lastPage,
     required this.onChanged,
   });
 
@@ -1035,17 +1049,19 @@ class _PdfPageSelector extends StatefulWidget {
 }
 
 class _PdfPageSelectorState extends State<_PdfPageSelector> {
-  int _cachedTotalPages = 0;
+  (int, int)? _cachedRange;
   List<Widget> _selectedItems = const <Widget>[];
   List<DropdownMenuItem<int>> _items = const <DropdownMenuItem<int>>[];
 
   void _rebuildItemsIfNeeded() {
-    if (_cachedTotalPages == widget.totalPages) {
+    final range = (widget.firstPage, widget.lastPage);
+    if (_cachedRange == range) {
       return;
     }
-    _cachedTotalPages = widget.totalPages;
-    _selectedItems = List<Widget>.generate(widget.totalPages, (index) {
-      final page = index + 1;
+    _cachedRange = range;
+    final count = widget.lastPage - widget.firstPage + 1;
+    _selectedItems = List<Widget>.generate(count, (index) {
+      final page = index + widget.firstPage;
       return Align(
         alignment: Alignment.centerLeft,
         child: Text(
@@ -1054,8 +1070,8 @@ class _PdfPageSelectorState extends State<_PdfPageSelector> {
         ),
       );
     }, growable: false);
-    _items = List<DropdownMenuItem<int>>.generate(widget.totalPages, (index) {
-      final page = index + 1;
+    _items = List<DropdownMenuItem<int>>.generate(count, (index) {
+      final page = index + widget.firstPage;
       return DropdownMenuItem<int>(value: page, child: Text('ページ $page'));
     }, growable: false);
   }
@@ -1071,7 +1087,7 @@ class _PdfPageSelectorState extends State<_PdfPageSelector> {
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
-          value: widget.page.clamp(1, widget.totalPages).toInt(),
+          value: widget.page.clamp(widget.firstPage, widget.lastPage),
           isDense: true,
           menuMaxHeight: 360,
           dropdownColor: _ImageDetailPageState._uiBar,
