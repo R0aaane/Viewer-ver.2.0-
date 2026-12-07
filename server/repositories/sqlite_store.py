@@ -141,6 +141,18 @@ class SqliteStore:
                     UNIQUE (media_id, title, first_page, last_page)
                 );
 
+                CREATE TABLE IF NOT EXISTS pdf_range_bookmark_copies (
+                    bookmark_id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    source_title TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    first_page INTEGER NOT NULL,
+                    last_page INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    pdf BLOB NOT NULL,
+                    thumbnail BLOB NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS media_ratings (
                     media_id TEXT PRIMARY KEY,
                     rating INTEGER NOT NULL CHECK (rating BETWEEN 3 AND 5),
@@ -833,7 +845,7 @@ class SqliteStore:
                     (media_id,),
                 )
 
-    def list_pdf_range_bookmarks(self) -> list[dict[str, Any]]:
+    def list_pdf_range_bookmarks(self, bookmark_id: str | None = None) -> list[dict[str, Any]]:
         with self._cursor() as cur:
             rows = cur.execute(
                 """
@@ -842,8 +854,14 @@ class SqliteStore:
                   FROM pdf_range_bookmarks AS bookmarks
                   JOIN media_records AS records USING (media_id)
                  WHERE records.is_deleted = 0 AND records.kind = 'pdf'
+                   AND (? IS NULL OR bookmarks.bookmark_id = ?)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM pdf_range_bookmark_copies AS copies
+                        WHERE copies.bookmark_id = CAST(bookmarks.bookmark_id AS TEXT)
+                   )
               ORDER BY bookmarks.bookmark_id DESC
-                """
+                """,
+                (bookmark_id, bookmark_id),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -860,8 +878,49 @@ class SqliteStore:
                 (media_id, title, first_page, last_page),
             )
 
-    def remove_pdf_range_bookmark(self, bookmark_id: int) -> None:
+    def list_pdf_range_bookmark_copies(self) -> list[dict[str, Any]]:
         with self._cursor() as cur:
+            rows = cur.execute(
+                """
+                SELECT bookmark_id, source_id, source_title, title, first_page, last_page
+                  FROM pdf_range_bookmark_copies
+                 ORDER BY created_at DESC, bookmark_id DESC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_pdf_range_bookmark_copy(self, values: tuple, *, legacy_id: str | None = None) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO pdf_range_bookmark_copies
+                    (bookmark_id, source_id, source_title, title, first_page, last_page,
+                     created_at, pdf, thumbnail)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                 WHERE ? IS NULL OR EXISTS (
+                    SELECT 1 FROM pdf_range_bookmarks WHERE bookmark_id = ?
+                 )
+                ON CONFLICT (bookmark_id) DO NOTHING
+                """,
+                (*values, legacy_id, legacy_id),
+            )
+
+    def get_pdf_range_bookmark_asset(self, bookmark_id: str, *, thumbnail: bool) -> bytes | None:
+        with self._cursor() as cur:
+            sql = (
+                "SELECT thumbnail FROM pdf_range_bookmark_copies WHERE bookmark_id = ?"
+                if thumbnail else
+                "SELECT pdf FROM pdf_range_bookmark_copies WHERE bookmark_id = ?"
+            )
+            row = cur.execute(sql, (bookmark_id,)).fetchone()
+        return bytes(row[0]) if row else None
+
+    def remove_pdf_range_bookmark(self, bookmark_id: str) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                "DELETE FROM pdf_range_bookmark_copies WHERE bookmark_id = ?",
+                (bookmark_id,),
+            )
             cur.execute(
                 "DELETE FROM pdf_range_bookmarks WHERE bookmark_id = ?",
                 (bookmark_id,),
@@ -1146,6 +1205,11 @@ class SqliteStore:
             cur.execute(
                 "DELETE FROM pdf_range_bookmarks WHERE media_id = ?",
                 (old_media_id,),
+            )
+
+            cur.execute(
+                "UPDATE pdf_range_bookmark_copies SET source_id = ? WHERE source_id = ?",
+                (new_media_id, old_media_id),
             )
 
             rating_row = cur.execute(

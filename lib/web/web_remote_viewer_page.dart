@@ -400,7 +400,7 @@ class _WebGamepadNavigationShellState
 
 const String _fallbackWebViewerVersion = String.fromEnvironment(
   'PDF_VIEWER_APP_VERSION',
-  defaultValue: '1.0.262+272',
+  defaultValue: '1.0.263+273',
 );
 
 class WebRemoteViewerPage extends StatefulWidget {
@@ -441,6 +441,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   List<WebRemoteEntry> _homeEntries = const <WebRemoteEntry>[];
   List<WebRemoteEntry> _homePreviewEntries = const <WebRemoteEntry>[];
   int _homeLoadVersion = 0;
+  int _rangeBookmarkShelfRevision = 0;
   Set<String> _webSeriesSuggestions = const <String>{};
   Map<String, ReadingProgressEntry> _homeRecentActivityById =
       const <String, ReadingProgressEntry>{};
@@ -1861,7 +1862,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   Future<void> _openPdfViewerPage(
     WebRemoteEntry entry, {
     int? initialPage,
-    PdfRangeBookmark? rangeBookmark,
     BuildContext? navigationContext,
   }) async {
     final client = _client;
@@ -1873,7 +1873,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           client: client,
           entry: entry,
           initialPage: initialPage,
-          rangeBookmark: rangeBookmark,
           rating: _ratingForEntry(entry),
           onRatingChanged: (rating) => _setRatingForEntry(entry, rating),
           onOpenDetail: () => _openDetailPage(entry, allowOpenPdfViewer: false),
@@ -1882,6 +1881,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         ),
       ),
     );
+    if (mounted && client == _client) {
+      setState(() => _rangeBookmarkShelfRevision++);
+    }
     final readingProgressService = _readingProgressService;
     if (!mounted || client != _client || readingProgressService == null) {
       return;
@@ -3353,6 +3355,75 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     await _loadEntries();
   }
 
+  WebRemoteEntry _bookmarkSourceEntry(PdfRangeBookmark bookmark) => WebRemoteEntry(
+    entryId: bookmark.mediaId,
+    displayName: bookmark.sourceTitle,
+    folderRaw: bookmark.folder,
+    kind: 'pdf',
+    mediaId: bookmark.mediaId,
+    fullPath: bookmark.sourcePath,
+    sizeBytes: null,
+    modifiedAt: null,
+    stats: null,
+  );
+
+  Future<Uint8List> _loadWebBookmarkCover(
+    WebRemoteApiClient client,
+    PdfRangeBookmark bookmark,
+  ) async {
+    final cover = await client.pdfRangeBookmarks.readThumbnail(bookmark);
+    return cover ?? await client.fetchThumbnail(
+      bookmark.mediaId, width: 320, height: 440, page: bookmark.firstPage,
+    );
+  }
+
+  Future<void> _openWebBookmark(
+    BuildContext routeContext,
+    WebRemoteApiClient client,
+    PdfRangeBookmark bookmark,
+  ) async {
+    await openSavedBookmark(
+      routeContext,
+      bookmark,
+      loadPdf: () => client.pdfRangeBookmarks.readPdf(bookmark),
+      openSource: !bookmark.sourceAvailable ? null : (readerContext) => _openPdfViewerPage(
+        _bookmarkSourceEntry(bookmark),
+        navigationContext: readerContext,
+      ),
+    );
+    if (mounted && _client == client) setState(() => _rangeBookmarkShelfRevision++);
+  }
+
+  Widget _buildWebRangeBookmarkShelf(WebRemoteApiClient client) {
+    final compact = MediaQuery.sizeOf(context).width < 720;
+    return PdfRangeBookmarkShelf(
+      scope: (client, _homeLoadVersion, _rangeBookmarkShelfRevision),
+      load: client.pdfRangeBookmarks.list,
+      onOpenList: _openPdfRangeBookmarks,
+      height: compact ? 308 : 332,
+      itemBuilder: (context, bookmark) => _WebHomePdfCard(
+        client: client,
+        entry: WebRemoteEntry(
+          entryId: bookmark.key,
+          displayName: bookmark.title,
+          folderRaw: bookmark.pageLabel,
+          kind: 'pdf',
+          mediaId: null,
+          fullPath: null,
+          sizeBytes: null,
+          modifiedAt: null,
+          stats: null,
+        ),
+        cover: BookmarkCover(
+          key: ValueKey((bookmark.key, bookmark.hasCopy)),
+          load: () => _loadWebBookmarkCover(client, bookmark),
+        ),
+        compact: compact,
+        onTap: () => _openWebBookmark(context, client, bookmark),
+      ),
+    );
+  }
+
   Future<void> _openPdfRangeBookmarks() async {
     final client = _client;
     if (client == null) return;
@@ -3360,30 +3431,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       MaterialPageRoute(
         builder: (_) => PdfRangeBookmarksPage(
           store: client.pdfRangeBookmarks,
-          loadThumbnail: (bookmark) => client.fetchThumbnail(
-            bookmark.mediaId,
-            width: 144,
-            height: 192,
-            page: bookmark.firstPage,
-          ),
+          loadThumbnail: (bookmark) => _loadWebBookmarkCover(client, bookmark),
           onOpenBookmark: (listContext, bookmark) async {
             if (!mounted || _client != client) return false;
-            final entry = WebRemoteEntry(
-              entryId: bookmark.mediaId,
-              displayName: bookmark.sourceTitle,
-              folderRaw: bookmark.folder,
-              kind: 'pdf',
-              mediaId: bookmark.mediaId,
-              fullPath: bookmark.sourcePath,
-              sizeBytes: null,
-              modifiedAt: null,
-              stats: null,
-            );
-            await _openPdfViewerPage(
-              entry,
-              rangeBookmark: bookmark,
-              navigationContext: listContext,
-            );
+            await _openWebBookmark(listContext, client, bookmark);
             return true;
           },
         ),
@@ -3449,11 +3500,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                     selected: option == kind,
                     onSelected: (_) => setState(() => _homeMyListKind = option),
                   ),
-                ActionChip(
-                  avatar: const Icon(Icons.bookmarks_outlined),
-                  label: const Text(pdfRangeBookmarksLabel),
-                  onPressed: _client == null ? null : _openPdfRangeBookmarks,
-                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -3473,6 +3519,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
               onOpen: _openPdfFromHome,
               showHeader: false,
             ),
+            if (_client case final client?) ...[
+              const SizedBox(height: 16),
+              _buildWebRangeBookmarkShelf(client),
+            ],
           ],
         ),
       ),
@@ -4489,6 +4539,7 @@ class _WebHomePdfCard extends StatelessWidget {
   final bool showRecentActivity;
   final bool compact;
   final Future<void> Function() onTap;
+  final Widget? cover;
 
   const _WebHomePdfCard({
     required this.client,
@@ -4497,6 +4548,7 @@ class _WebHomePdfCard extends StatelessWidget {
     this.showRecentActivity = false,
     required this.compact,
     required this.onTap,
+    this.cover,
   });
 
   @override
@@ -4532,14 +4584,20 @@ class _WebHomePdfCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Center(
-                  child: _RemoteThumbnail(
-                    client: client,
-                    entry: entry,
-                    width: compact ? 184 : 214,
-                    height: compact ? 150 : 170,
-                    borderRadius: 12,
-                    backgroundColor: const Color(0xFF151721),
-                  ),
+                  child: cover == null
+                      ? _RemoteThumbnail(
+                          client: client,
+                          entry: entry,
+                          width: compact ? 184 : 214,
+                          height: compact ? 150 : 170,
+                          borderRadius: 12,
+                          backgroundColor: const Color(0xFF151721),
+                        )
+                      : SizedBox(
+                          width: compact ? 184 : 214,
+                          height: compact ? 150 : 170,
+                          child: cover,
+                        ),
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -4612,7 +4670,7 @@ class _WebHomePdfCard extends StatelessWidget {
                         ? '未読'
                         : _formatBrowseDateTime(recentViewedAt),
                   ),
-                ] else ...[
+                ] else if (cover == null) ...[
                   _WebHomeStatLine(
                     label: '追加',
                     value: _formatBrowseDateTime(addedAt),
@@ -8881,6 +8939,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
       sourceTitle: _entryDisplayTitle(widget.entry),
       currentPage: _page,
       totalPages: _totalPages,
+      loadPage: (page) => widget.client.fetchRenderedPdfPage(mediaId, page, width: 720),
     );
   }
 

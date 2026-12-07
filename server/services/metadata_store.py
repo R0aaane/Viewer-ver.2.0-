@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -838,12 +839,26 @@ class MetadataStore:
         return self._db.list_media_ratings()
 
     def list_pdf_range_bookmarks(self) -> list[dict[str, Any]]:
-        return [
+        copies = []
+        for row in self._db.list_pdf_range_bookmark_copies():
+            source = self._db.get_media_record(row["source_id"])
+            copies.append({
+                "id": row["bookmark_id"],
+                "title": row["title"],
+                "firstPage": row["first_page"],
+                "lastPage": row["last_page"],
+                "sourceTitle": row["source_title"],
+                "hasCopy": True,
+                "media": self._row_to_media_dict(source) if source and not source["is_deleted"] else None,
+            })
+        return copies + [
             {
                 "id": str(row["bookmark_id"]),
                 "title": row["title"],
                 "firstPage": row["first_page"],
                 "lastPage": row["last_page"],
+                "sourceTitle": row["display_name"],
+                "hasCopy": False,
                 "media": self._row_to_media_dict(row),
             }
             for row in self._db.list_pdf_range_bookmarks()
@@ -851,14 +866,47 @@ class MetadataStore:
 
     def save_pdf_range_bookmark(
         self, media_id: str, title: str, first_page: int, last_page: int,
-        *, identity: dict[str, Any] | None = None,
+        *, identity: dict[str, Any] | None = None, copy_pdf,
     ) -> None:
         record = self.resolve_media_record(media_id, identity=identity)
         if record["is_deleted"] or record["kind"] != "pdf":
             raise not_found("PDF was not found")
-        self._db.save_pdf_range_bookmark(record["media_id"], title, first_page, last_page)
+        try:
+            stat = Path(record["full_path"]).stat()
+        except OSError as error:
+            raise not_found("PDF was not found") from error
+        identity_bytes = json.dumps(
+            [record["media_id"], title, first_page, last_page, stat.st_size, stat.st_mtime_ns],
+        ).encode("utf-8")
+        key = hashlib.sha256(identity_bytes).hexdigest()
+        if self._db.get_pdf_range_bookmark_asset(key, thumbnail=True) is None:
+            self._copy_pdf_range_bookmark(key, record, title, first_page, last_page, copy_pdf)
 
-    def remove_pdf_range_bookmark(self, bookmark_id: int) -> None:
+    def _copy_pdf_range_bookmark(
+        self, key, record, title, first_page, last_page, copy_pdf, *, legacy_id=None,
+    ):
+        pdf, thumbnail = copy_pdf(record["full_path"], first_page, last_page)
+        self._db.save_pdf_range_bookmark_copy((
+            key, record["media_id"], record["display_name"], title, first_page, last_page,
+            _utcnow_iso(), pdf, thumbnail,
+        ), legacy_id=legacy_id)
+
+    def get_pdf_range_bookmark_asset(self, bookmark_id: str, *, thumbnail: bool, copy_pdf) -> bytes:
+        asset = self._db.get_pdf_range_bookmark_asset(bookmark_id, thumbnail=thumbnail)
+        if asset is None and not thumbnail:
+            legacy = self._db.list_pdf_range_bookmarks(bookmark_id)
+            if legacy:
+                row = legacy[0]
+                self._copy_pdf_range_bookmark(
+                    bookmark_id, row, row["title"], row["first_page"], row["last_page"], copy_pdf,
+                    legacy_id=bookmark_id,
+                )
+                asset = self._db.get_pdf_range_bookmark_asset(bookmark_id, thumbnail=False)
+        if asset is None:
+            raise not_found("Bookmark was not found")
+        return asset
+
+    def remove_pdf_range_bookmark(self, bookmark_id: str) -> None:
         self._db.remove_pdf_range_bookmark(bookmark_id)
 
     def list_rated_media_items(self, rating: int) -> list[dict[str, Any]]:

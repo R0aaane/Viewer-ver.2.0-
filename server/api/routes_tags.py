@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Query
+from fastapi.responses import Response
 from contextlib import nullcontext
 
 from server.models.dto import (
@@ -19,6 +20,7 @@ from server.models.dto import (
     TagListResponse,
 )
 from server.services.auth_service import require_bearer_token
+from server.services.path_access import require_library_path
 
 
 router = APIRouter(tags=["tags"], dependencies=[Depends(require_bearer_token)])
@@ -138,13 +140,35 @@ def save_pdf_range_bookmark(request: Request, payload: SavePdfRangeBookmarkReque
         raise HTTPException(status_code=422, detail="Invalid PDF range bookmark")
     identity = payload.identity.model_dump(exclude_none=True) if payload.identity else None
     request.app.state.metadata_store.save_pdf_range_bookmark(
-        payload.mediaId, title, payload.firstPage, payload.lastPage, identity=identity
+        payload.mediaId, title, payload.firstPage, payload.lastPage,
+        identity=identity, copy_pdf=_range_pdf_copier(request),
     )
     return {"ok": True}
 
 
+def _range_pdf_copier(request: Request):
+    def copy(source, first, last):
+        require_library_path(request, source)
+        return request.app.state.pdf_edit_service.copy_range(source, first, last)
+    return copy
+
+
+@router.get("/pdf-range-bookmarks/{bookmark_id}/pdf")
+@router.get("/pdf-range-bookmarks/{bookmark_id}/thumbnail")
+def get_pdf_range_bookmark_asset(
+    request: Request, bookmark_id: str = Path(pattern=r"^(?:[1-9][0-9]*|[0-9a-f]{64})$"),
+):
+    thumbnail = request.url.path.endswith("/thumbnail")
+    asset = request.app.state.metadata_store.get_pdf_range_bookmark_asset(
+        bookmark_id, thumbnail=thumbnail, copy_pdf=_range_pdf_copier(request),
+    )
+    return Response(asset, media_type="image/png" if thumbnail else "application/pdf")
+
+
 @router.delete("/pdf-range-bookmarks/{bookmark_id}")
-def remove_pdf_range_bookmark(request: Request, bookmark_id: int):
+def remove_pdf_range_bookmark(
+    request: Request, bookmark_id: str = Path(pattern=r"^(?:[1-9][0-9]*|[0-9a-f]{64})$"),
+):
     request.app.state.metadata_store.remove_pdf_range_bookmark(bookmark_id)
     return {"ok": True}
 

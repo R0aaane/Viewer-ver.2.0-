@@ -2301,14 +2301,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
             ),
             const SizedBox(height: SceneSpace.x8),
           ],
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _openPdfRangeBookmarks,
-              icon: const Icon(Icons.bookmarks_outlined),
-              label: const Text(pdfRangeBookmarksLabel),
-            ),
-          ),
+          _buildPdfRangeBookmarkShelf(),
           SceneSectionHeader(title: 'ライブラリ'),
           Wrap(
             spacing: SceneSpace.x6,
@@ -2507,52 +2500,112 @@ extension _GalleryHomeView on _GalleryGridPageState {
     _refreshHomeShowcasesAfterFrame('detail-home-pop');
   }
 
-  Future<void> _openPdfRangeBookmarks() async {
+  MediaItem _bookmarkSourceItem(PdfRangeBookmark bookmark) => MediaItem(
+    id: bookmark.sourcePath ?? bookmark.mediaId,
+    displayName: bookmark.sourceTitle,
+    kind: MediaKind.pdf,
+    folderRaw: bookmark.folder,
+  );
+
+  Future<Uint8List> _loadBookmarkCover(
+    PdfRangeBookmarkStore store,
+    PdfRangeBookmark bookmark,
+  ) async {
+    final thumbnail = await store.readThumbnail(bookmark);
+    if (thumbnail != null) return thumbnail;
+    if (bookmark.hasCopy) return renderBookmarkCover(await store.readPdf(bookmark));
+    return widget.repo.renderStaticPageBytes(
+      _bookmarkSourceItem(bookmark),
+      bookmark.firstPage,
+      maxWidth: 320,
+    );
+  }
+
+  Future<void> _openNativeBookmark(
+    BuildContext routeContext,
+    PdfRangeBookmarkStore store,
+    PdfRangeBookmark bookmark,
+  ) async {
     final repo = widget.repo;
     final tagService = widget.tagService;
+    final source = _bookmarkSourceItem(bookmark);
+    await openSavedBookmark(
+      routeContext,
+      bookmark,
+      loadPdf: () => store.readPdf(bookmark, readSource: () => repo.readPdfSourceBytes(source)),
+      openSource: !bookmark.sourceAvailable ? null : (readerContext) async {
+        final item = bookmark.sourcePath != null
+            ? source
+            : (await repo.listMedia(FolderHandle(bookmark.folder)))
+                .where((item) => item.id == source.id && item.kind == MediaKind.pdf)
+                .firstOrNull;
+        if (!readerContext.mounted) return;
+        if (item == null) {
+          ScaffoldMessenger.of(readerContext).showSnackBar(
+            const SnackBar(content: Text('元の作品が見つかりません')),
+          );
+          return;
+        }
+        await Navigator.of(readerContext).push<void>(
+          MaterialPageRoute(
+            builder: (_) => ImageDetailPage(
+              repo: repo,
+              tagService: tagService,
+              items: [item],
+              initialIndex: 0,
+            ),
+          ),
+        );
+      },
+    );
+    if (mounted && !bookmark.hasCopy) {
+      setState(() => _rangeBookmarkShelfRevision++);
+    }
+  }
+
+  Widget _buildPdfRangeBookmarkShelf() {
+    final tagService = widget.tagService;
+    return PdfRangeBookmarkShelf(
+      scope: (tagService.settings, _homeShowcaseLoadVersion, _rangeBookmarkShelfRevision),
+      height: 395,
+      load: () async => (await tagService.pdfRangeBookmarks()).list(),
+      onOpenList: _openPdfRangeBookmarks,
+      itemBuilder: (context, bookmark) {
+        Future<void> open() async {
+          final store = await tagService.pdfRangeBookmarks();
+          if (context.mounted) await _openNativeBookmark(context, store, bookmark);
+        }
+        return SizedBox(
+          width: 210,
+          child: ControllerFocusable(
+            debugLabel: 'range-bookmark-${bookmark.key}',
+            borderRadius: BorderRadius.circular(12),
+            onPressed: open,
+            child: LibraryMediaCard(
+              title: bookmark.title,
+              subtitle: bookmark.pageLabel,
+              preview: BookmarkCover(
+                key: ValueKey((bookmark.key, bookmark.hasCopy)),
+                load: () async => _loadBookmarkCover(await tagService.pdfRangeBookmarks(), bookmark),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openPdfRangeBookmarks() async {
     try {
-      final store = await tagService.pdfRangeBookmarks();
+      final store = await widget.tagService.pdfRangeBookmarks();
       if (!mounted) return;
-      MediaItem sourceItem(PdfRangeBookmark bookmark) => MediaItem(
-        id: bookmark.sourcePath ?? bookmark.mediaId,
-        displayName: bookmark.sourceTitle,
-        kind: MediaKind.pdf,
-        folderRaw: bookmark.folder,
-      );
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => PdfRangeBookmarksPage(
             store: store,
-            loadThumbnail: (bookmark) => repo.renderStaticPageBytes(
-              sourceItem(bookmark),
-              bookmark.firstPage,
-              maxWidth: 144,
-            ),
+            loadThumbnail: (bookmark) => _loadBookmarkCover(store, bookmark),
             onOpenBookmark: (listContext, bookmark) async {
-              final sourcePath = bookmark.sourcePath;
-              final MediaItem item;
-              if (sourcePath != null) {
-                item = sourceItem(bookmark);
-              } else {
-                final items = await repo.listMedia(FolderHandle(bookmark.folder));
-                final source = items.where(
-                  (item) => item.id == bookmark.mediaId && item.kind == MediaKind.pdf,
-                ).firstOrNull;
-                if (source == null) return false;
-                item = source;
-              }
-              if (!listContext.mounted) return false;
-              await Navigator.of(listContext).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => ImageDetailPage(
-                    repo: repo,
-                    tagService: tagService,
-                    items: [item],
-                    initialIndex: 0,
-                    rangeBookmark: bookmark,
-                  ),
-                ),
-              );
+              await _openNativeBookmark(listContext, store, bookmark);
               return true;
             },
           ),

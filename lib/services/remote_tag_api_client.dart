@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../models/mediaItem.dart';
 import '../models/metadata_settings.dart';
@@ -219,6 +220,7 @@ class RemoteTagApiClient {
     getJson: _getJson,
     postJson: _postJson,
     deleteJson: _deleteJson,
+    getBytes: (path) async => await _requestJson('GET', path, rawBytes: true) as Uint8List,
   );
 
   Future<Set<String>> fetchFavoriteIds() async {
@@ -419,6 +421,7 @@ class RemoteTagApiClient {
     String path, {
     Map<String, String>? queryParameters,
     Map<String, dynamic>? body,
+    bool rawBytes = false,
   }) async {
     final baseUri = _parseBaseUri();
     final uri = baseUri.replace(
@@ -445,6 +448,13 @@ class RemoteTagApiClient {
       }
 
       final response = await request.close().timeout(timeout);
+      if (rawBytes && response.statusCode >= 200 && response.statusCode < 300) {
+        final bytes = await response.fold(
+          BytesBuilder(copy: false),
+          (builder, chunk) => builder..add(chunk),
+        ).timeout(timeout);
+        return bytes.takeBytes();
+      }
       final payload = await response.transform(utf8.decoder).join();
       final isJson =
           response.headers.contentType?.mimeType == ContentType.json.mimeType;

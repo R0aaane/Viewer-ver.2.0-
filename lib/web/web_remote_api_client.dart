@@ -1040,6 +1040,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     getJson: _getJson,
     postJson: _postJson,
     deleteJson: _deleteJson,
+    getBytes: _getBytes,
   );
 
   Future<Set<String>> fetchFavoriteIds() async {

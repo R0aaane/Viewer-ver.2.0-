@@ -242,6 +242,7 @@ extension _DetailActions on _ImageDetailPageState {
     final item = _item;
     final page = _page;
     final title = _displayTitle;
+    final repo = widget.repo;
     try {
       final store = await widget.tagService.pdfRangeBookmarks();
       if (!mounted || _item.id != item.id) return;
@@ -253,6 +254,8 @@ extension _DetailActions on _ImageDetailPageState {
         sourceTitle: title,
         currentPage: page,
         totalPages: total,
+        loadPage: (page) => repo.renderStaticPageBytes(item, page, maxWidth: 720),
+        readSource: () => repo.readPdfSourceBytes(item),
       );
     } catch (_) {
       if (!mounted) return;

@@ -4,6 +4,7 @@ from contextlib import closing
 import ctypes
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -71,6 +72,27 @@ class PdfEditService:
                     continue
         backups.sort(key=lambda item: item['createdAt'], reverse=True)
         return {'mediaId': media_id, 'revision': _revision(data), 'pageCount': count, 'backups': backups}
+
+    def copy_range(self, source_path, first_page, last_page):
+        path = Path(source_path).resolve()
+        if path.suffix.lower() != '.pdf' or not path.is_file():
+            raise not_found('元のPDFが見つかりません')
+        output = io.BytesIO()
+        thumbnail = io.BytesIO()
+        with self._thumbnails.pdf_mutation(str(path)):
+            try:
+                with closing(pdfium.PdfDocument(path)) as original, closing(pdfium.PdfDocument.new()) as copy:
+                    if not 1 <= first_page <= last_page <= len(original):
+                        raise bad_request('ページ範囲が元のPDFにありません')
+                    copy.import_pages(original, list(range(first_page - 1, last_page)))
+                    copy.save(output)
+                    with closing(copy.get_page(0)) as page:
+                        scale = min(320 / page.get_width(), 440 / page.get_height())
+                        with closing(page.render(scale=scale)) as bitmap:
+                            bitmap.to_pil().save(thumbnail, format='PNG')
+            except pdfium.PdfiumError as error:
+                raise bad_request('指定範囲のPDFをコピーできません') from error
+        return output.getvalue(), thumbnail.getvalue()
 
     def edit(self, media_id, revision, pages):
         media_id, path = self._path(media_id)

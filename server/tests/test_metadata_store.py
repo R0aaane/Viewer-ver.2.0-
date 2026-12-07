@@ -1,14 +1,17 @@
 ﻿import tempfile
 import unittest
+from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pypdfium2 as pdfium
 
 from server.api.routes_tags import router as tags_router
 from server.repositories.sqlite_store import SqliteStore
 from server.services.metadata_store import MetadataStore, SearchQuery, build_media_id
+from server.services.pdf_edit_service import PdfEditService
 
 
 class MetadataStoreTagSyncTest(unittest.TestCase):
@@ -90,10 +93,23 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
 
     def test_host_pdf_range_bookmarks_are_shared_and_persistent(self) -> None:
         pdf_id = self._insert_media('sample.pdf', kind='pdf')
+        original = self.library_dir / 'sample.pdf'
+        with closing(pdfium.PdfDocument.new()) as document:
+            for index in range(1, 21):
+                document.new_page(200 + index, 300).close()
+            document.save(original)
+        original_bytes = original.read_bytes()
         app = FastAPI()
         app.include_router(tags_router)
-        app.state.settings = SimpleNamespace(auth_token='test-token')
+        app.state.settings = SimpleNamespace(
+            auth_token='test-token', media_roots=[self.library_dir],
+            data_dir=Path(self._temp_dir.name),
+        )
         app.state.metadata_store = self.store
+        app.state.pdf_edit_service = PdfEditService(
+            self.store, None, SimpleNamespace(pdf_mutation=lambda _: nullcontext()),
+            app.state.settings,
+        )
         headers = {'Authorization': 'Bearer test-token'}
         writer = TestClient(app, headers=headers)
         reader = TestClient(app, headers=headers)
@@ -106,6 +122,7 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
         self.assertEqual(
             writer.post(path, json=payload | {'mediaId': self.media_id_1}).status_code, 404
         )
+        self.assertEqual(writer.post(path, json=payload | {'lastPage': 21}).status_code, 400)
 
         alias = str(self.library_dir / 'sample.pdf')
         self.assertEqual(writer.post(path, json=payload | {
@@ -126,7 +143,31 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
         self.assertEqual((saved['title'], saved['firstPage'], saved['lastPage']),
                          ('見返す場面', 6, 18))
         self.assertEqual(saved['media']['mediaId'], pdf_id)
+        self.assertTrue(saved['hasCopy'])
+        reopened.save_pdf_range_bookmark(pdf_id, '以前のブックマーク', 1, 2)
+        legacy = next(item for item in reader.get(path).json()['items'] if not item['hasCopy'])
+        legacy_pdf = reader.get(f"{path}/{legacy['id']}/pdf")
+        self.assertEqual(legacy_pdf.status_code, 200)
+        with closing(pdfium.PdfDocument(legacy_pdf.content)) as document:
+            self.assertEqual(len(document), 2)
+        self.assertTrue(next(
+            item['hasCopy'] for item in reader.get(path).json()['items'] if item['id'] == legacy['id']
+        ))
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual(reader.get(f"{path}/{saved['id']}/thumbnail").headers['content-type'], 'image/png')
+        reopened.remove_media_record(pdf_id)
+        original.unlink()
+        copied = reader.get(f"{path}/{saved['id']}/pdf")
+        self.assertEqual(copied.headers['content-type'], 'application/pdf')
+        with closing(pdfium.PdfDocument(copied.content)) as document:
+            self.assertEqual(len(document), 13)
+            with closing(document[0]) as first, closing(document[12]) as last:
+                self.assertEqual((first.get_width(), last.get_width()), (206, 218))
+        saved_after_delete = next(item for item in reader.get(path).json()['items'] if item['id'] == saved['id'])
+        self.assertIsNone(saved_after_delete['media'])
+        self.assertEqual(reader.get(f"{path}/{legacy['id']}/pdf").content, legacy_pdf.content)
         self.assertEqual(reader.delete(f"{path}/{saved['id']}").status_code, 200)
+        self.assertEqual(reader.delete(f"{path}/{legacy['id']}").status_code, 200)
         self.assertEqual(len(writer.get(path).json()['items']), 1)
         self.assertEqual(writer.get('/favorites').json()['items'], [])
 

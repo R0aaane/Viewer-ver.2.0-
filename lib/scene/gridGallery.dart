@@ -323,6 +323,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       <String, ReadingProgressEntry>{};
   _HomeResumeCardData? _homeResumeCard;
   int _homeShowcaseLoadVersion = 0;
+  int _rangeBookmarkShelfRevision = 0;
 
   final Map<String, List<MediaItem>> _folderItemsCacheRecursive = {};
 

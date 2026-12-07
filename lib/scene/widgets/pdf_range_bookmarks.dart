@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pdfx/pdfx.dart';
 
+import '../../services/pdf_document_cache.dart';
 import '../../services/pdf_range_bookmark_store.dart';
 
 const pdfRangeBookmarksLabel = '範囲ブックマーク';
@@ -14,12 +18,15 @@ Future<void> showPdfRangeBookmarkDialog(
   required String sourceTitle,
   required int currentPage,
   required int totalPages,
+  required Future<Uint8List> Function(int) loadPage,
+  Future<Uint8List> Function()? readSource,
 }) async {
   final form = GlobalKey<FormState>();
-  final current = currentPage.clamp(1, totalPages);
+  var page = currentPage.clamp(1, totalPages);
+  var preview = loadPage(page);
   var title = '';
-  var first = '$current';
-  var last = '$current';
+  int? first;
+  int? last;
   var saving = false;
   var saveFailed = false;
 
@@ -27,56 +34,77 @@ Future<void> showPdfRangeBookmarkDialog(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
-        String? validatePage(String? value) {
-          final page = int.tryParse(value ?? '');
-          return page == null || page < 1 || page > totalPages
-              ? '1〜$totalPagesのページ番号を入力してください'
-              : null;
+        final minimum = first ?? 1;
+        final choosingStart = first == null;
+        final choosingPages = last == null;
+        final step = choosingStart ? '開始ページを選択' : '終了ページを選択';
+        void showPage(int value) {
+          if (value == page) return;
+          setState(() {
+            page = value;
+            preview = loadPage(page);
+          });
         }
 
         return AlertDialog(
-          title: const Text(addPdfRangeBookmarkLabel),
+          title: Text(choosingPages ? step : '題名を付けて保存'),
           scrollable: true,
           content: Form(
             key: form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  autofocus: true,
-                  enabled: !saving,
-                  decoration: const InputDecoration(labelText: '題名'),
-                  onChanged: (value) => title = value,
-                  validator: (value) =>
-                      (value ?? '').trim().isEmpty ? '題名を入力してください' : null,
-                ),
-                for (final isFirst in [true, false])
-                  TextFormField(
-                    enabled: !saving,
-                    initialValue: '$current',
-                    decoration: InputDecoration(
-                      labelText: isFirst ? '開始ページ' : '終了ページ',
+            child: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (choosingPages) ...[
+                    if (first != null) Text('開始ページ ${first!}'),
+                    SizedBox(
+                      height: MediaQuery.sizeOf(context).height * .36,
+                      child: _BookmarkImage(bytes: preview),
                     ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (value) {
-                      if (isFirst) {
-                        first = value;
-                      } else {
-                        last = value;
-                      }
-                    },
-                    validator: (value) {
-                      final error = validatePage(value);
-                      if (error != null || isFirst) return error;
-                      final start = int.tryParse(first);
-                      return start != null && int.parse(value!) < start
-                          ? '開始ページ以降を指定してください'
-                          : null;
-                    },
-                  ),
-                if (saveFailed) const Text('保存に失敗しました'),
-              ],
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: '前のページ',
+                          onPressed: page > minimum
+                              ? () => showPage(page - 1)
+                              : null,
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Text('$page / $totalPages ページ'),
+                        IconButton(
+                          tooltip: '次のページ',
+                          onPressed: page < totalPages
+                              ? () => showPage(page + 1)
+                              : null,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
+                    if (minimum < totalPages)
+                      _BookmarkPageSlider(
+                        key: ValueKey((page, minimum)),
+                        page: page,
+                        minimum: minimum,
+                        maximum: totalPages,
+                        onSelected: showPage,
+                      ),
+                  ] else ...[
+                    Text('$first〜$lastページをコピーします'),
+                    TextFormField(
+                      autofocus: true,
+                      enabled: !saving,
+                      decoration: const InputDecoration(labelText: '題名'),
+                      initialValue: title,
+                      onChanged: (value) => title = value,
+                      validator: (value) =>
+                          (value ?? '').trim().isEmpty ? '題名を入力してください' : null,
+                    ),
+                  ],
+                  if (saveFailed) const Text('保存に失敗しました'),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -84,10 +112,34 @@ Future<void> showPdfRangeBookmarkDialog(
               onPressed: saving ? null : () => Navigator.of(context).pop(),
               child: const Text('キャンセル'),
             ),
+            if (!choosingStart)
+              TextButton(
+                onPressed: saving
+                    ? null
+                    : () => setState(() {
+                        if (choosingPages) {
+                          first = null;
+                        } else {
+                          last = null;
+                        }
+                        saveFailed = false;
+                      }),
+                child: const Text('戻る'),
+              ),
             FilledButton(
               onPressed: saving
                   ? null
                   : () async {
+                      if (choosingPages) {
+                        setState(() {
+                          if (choosingStart) {
+                            first = page;
+                          } else {
+                            last = page;
+                          }
+                        });
+                        return;
+                      }
                       if (!form.currentState!.validate()) return;
                       setState(() => saving = true);
                       try {
@@ -96,8 +148,9 @@ Future<void> showPdfRangeBookmarkDialog(
                           folder: folder,
                           sourceTitle: sourceTitle,
                           title: title,
-                          firstPage: int.parse(first),
-                          lastPage: int.parse(last),
+                          firstPage: first!,
+                          lastPage: last!,
+                          readSource: readSource,
                         );
                         if (context.mounted) Navigator.of(context).pop(true);
                       } catch (_) {
@@ -108,7 +161,11 @@ Future<void> showPdfRangeBookmarkDialog(
                         });
                       }
                     },
-              child: const Text('保存'),
+              child: Text(
+                choosingPages
+                    ? (choosingStart ? '開始ページにする' : '終了ページにする')
+                    : '保存',
+              ),
             ),
           ],
         );
@@ -120,6 +177,361 @@ Future<void> showPdfRangeBookmarkDialog(
       context,
     ).showSnackBar(const SnackBar(content: Text('範囲ブックマークを保存しました')));
   }
+}
+
+class _BookmarkPageSlider extends StatefulWidget {
+  const _BookmarkPageSlider({
+    super.key,
+    required this.page,
+    required this.minimum,
+    required this.maximum,
+    required this.onSelected,
+  });
+
+  final int page;
+  final int minimum;
+  final int maximum;
+  final ValueChanged<int> onSelected;
+
+  @override
+  State<_BookmarkPageSlider> createState() => _BookmarkPageSliderState();
+}
+
+class _BookmarkPageSliderState extends State<_BookmarkPageSlider> {
+  late double _value = widget.page.toDouble();
+
+  @override
+  Widget build(BuildContext context) => Slider(
+    min: widget.minimum.toDouble(),
+    max: widget.maximum.toDouble(),
+    divisions: widget.maximum - widget.minimum,
+    value: _value,
+    label: '${_value.round()}ページ',
+    onChanged: (value) => setState(() => _value = value),
+    onChangeEnd: (value) => widget.onSelected(value.round()),
+  );
+}
+
+Future<Uint8List> renderBookmarkCover(Uint8List bytes) async {
+  final document = await PdfDocument.openData(bytes);
+  try {
+    return await _renderBookmarkPage(document, 1, 320);
+  } finally {
+    await document.close();
+  }
+}
+
+Future<Uint8List> _renderBookmarkPage(
+  PdfDocument document,
+  int number,
+  double width,
+) async {
+  final page = await document.getPage(number);
+  try {
+    final scale = (width / page.width).clamp(0.0, width * 3 / page.height);
+    final image = await page.render(
+      width: (page.width * scale).clamp(1.0, width),
+      height: (page.height * scale).clamp(1.0, width * 3),
+      format: PdfPageImageFormat.png,
+      backgroundColor: '#ffffff',
+    );
+    if (image == null) throw StateError('Bookmark page render failed');
+    return image.bytes;
+  } finally {
+    await page.close();
+  }
+}
+
+Future<void> showBookmarkDetails(
+  BuildContext context,
+  PdfRangeBookmark bookmark, {
+  required Future<void> Function()? openSource,
+}) async {
+  final open = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(bookmark.title),
+      content: Text('${bookmark.sourceTitle}\n${bookmark.pageLabel}'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('閉じる'),
+        ),
+        if (openSource != null)
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('元の作品を開く'),
+          ),
+      ],
+    ),
+  );
+  if (open != true || !context.mounted) return;
+  try {
+    await openSource?.call();
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('元の作品を開けませんでした')));
+    }
+  }
+}
+
+class SavedBookmarkReader extends StatefulWidget {
+  const SavedBookmarkReader({
+    super.key,
+    required this.bookmark,
+    required this.bytes,
+    required this.openSource,
+  });
+
+  final PdfRangeBookmark bookmark;
+  final Uint8List bytes;
+  final Future<void> Function(BuildContext)? openSource;
+
+  @override
+  State<SavedBookmarkReader> createState() => _SavedBookmarkReaderState();
+}
+
+Future<void> openSavedBookmark(
+  BuildContext context,
+  PdfRangeBookmark bookmark, {
+  required Future<Uint8List> Function() loadPdf,
+  Future<void> Function(BuildContext)? openSource,
+}) async {
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => _LoadingSavedBookmark(
+        bookmark: bookmark,
+        loadPdf: loadPdf,
+        openSource: openSource,
+      ),
+    ),
+  );
+}
+
+class _LoadingSavedBookmark extends StatefulWidget {
+  const _LoadingSavedBookmark({
+    required this.bookmark,
+    required this.loadPdf,
+    required this.openSource,
+  });
+
+  final PdfRangeBookmark bookmark;
+  final Future<Uint8List> Function() loadPdf;
+  final Future<void> Function(BuildContext)? openSource;
+
+  @override
+  State<_LoadingSavedBookmark> createState() => _LoadingSavedBookmarkState();
+}
+
+class _LoadingSavedBookmarkState extends State<_LoadingSavedBookmark> {
+  late final _bytes = widget.loadPdf();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _bytes,
+    builder: (context, snapshot) {
+      final bytes = snapshot.data;
+      if (bytes != null) {
+        return SavedBookmarkReader(
+          bookmark: widget.bookmark,
+          bytes: bytes,
+          openSource: widget.openSource,
+        );
+      }
+      final source = widget.openSource;
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(widget.bookmark.title),
+          actions: [
+            if (snapshot.hasError)
+              IconButton(
+                tooltip: 'ブックマーク詳細',
+                onPressed: () => showBookmarkDetails(
+                  context,
+                  widget.bookmark,
+                  openSource: source == null ? null : () => source(context),
+                ),
+                icon: const Icon(Icons.info_outline),
+              ),
+          ],
+        ),
+        body: Center(
+          child: snapshot.hasError
+              ? const Text('ブックマークのPDFを開けませんでした')
+              : const CircularProgressIndicator(),
+        ),
+      );
+    },
+  );
+}
+
+class _SavedBookmarkReaderState extends State<SavedBookmarkReader> {
+  final _documents = PdfDocumentCache(maxEntries: 1);
+  int _page = 1;
+  int _count = 0;
+  late Future<Uint8List> _preview = _loadPage(1);
+
+  Future<Uint8List> _loadPage(int page) => _documents.use(
+    widget.bookmark.key,
+    () => PdfDocument.openData(widget.bytes),
+    (document) {
+      if (mounted && _count == 0) {
+        setState(() => _count = document.pagesCount);
+      }
+      return _renderBookmarkPage(document, page, 1600);
+    },
+  );
+
+  void _turnPage(int change) {
+    final next = _page + change;
+    if (next < 1 || next > _count) return;
+    setState(() {
+      _page = next;
+      _preview = _loadPage(next);
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_documents.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final source = widget.openSource;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.bookmark.title),
+        actions: [
+          IconButton(
+            tooltip: 'ブックマーク詳細',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showBookmarkDetails(
+              context,
+              widget.bookmark,
+              openSource: source == null ? null : () => source(context),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                    _turnPage(-1),
+                const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                    _turnPage(1),
+              },
+              child: Focus(
+                autofocus: true,
+                child: InteractiveViewer(
+                  key: ValueKey(_page),
+                  child: _BookmarkImage(bytes: _preview),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: '前のページ',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: _page > 1 ? () => _turnPage(-1) : null,
+                ),
+                Text(_count > 0 ? '$_page / $_count ページ' : ''),
+                IconButton(
+                  tooltip: '次のページ',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: _page < _count ? () => _turnPage(1) : null,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PdfRangeBookmarkShelf extends StatefulWidget {
+  const PdfRangeBookmarkShelf({
+    super.key,
+    required this.scope,
+    required this.load,
+    required this.onOpenList,
+    required this.itemBuilder,
+    required this.height,
+  });
+
+  final Object scope;
+  final Future<List<PdfRangeBookmark>> Function() load;
+  final Future<void> Function() onOpenList;
+  final Widget Function(BuildContext, PdfRangeBookmark) itemBuilder;
+  final double height;
+
+  @override
+  State<PdfRangeBookmarkShelf> createState() => _PdfRangeBookmarkShelfState();
+}
+
+class _PdfRangeBookmarkShelfState extends State<PdfRangeBookmarkShelf> {
+  late Future<List<PdfRangeBookmark>> _items = widget.load();
+
+  @override
+  void didUpdateWidget(covariant PdfRangeBookmarkShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scope != widget.scope) _items = widget.load();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _items,
+    builder: (context, snapshot) {
+      final items = snapshot.connectionState == ConnectionState.done
+          ? snapshot.data?.take(12).toList() ?? const <PdfRangeBookmark>[]
+          : const <PdfRangeBookmark>[];
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  pdfRangeBookmarksLabel,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  await widget.onOpenList();
+                  if (mounted) setState(() => _items = widget.load());
+                },
+                icon: const Icon(Icons.arrow_forward, size: 18),
+                label: const Text('すべて表示'),
+              ),
+            ],
+          ),
+          if (items.isNotEmpty)
+            SizedBox(
+              height: widget.height,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: items.length,
+                itemBuilder: (context, index) =>
+                    widget.itemBuilder(context, items[index]),
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 class PdfRangeBookmarksPage extends StatefulWidget {
@@ -219,9 +631,13 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
               final bookmark = bookmarks[index];
               return Card(
                 child: ListTile(
-                  leading: _PdfRangeBookmarkThumbnail(
-                    key: ValueKey(bookmark.key),
-                    load: () => widget.loadThumbnail(bookmark),
+                  leading: SizedBox(
+                    width: 44,
+                    height: 54,
+                    child: BookmarkCover(
+                      key: ValueKey((bookmark.key, bookmark.hasCopy)),
+                      load: () => widget.loadThumbnail(bookmark),
+                    ),
                   ),
                   title: Text(bookmark.title),
                   subtitle: Text(
@@ -243,39 +659,46 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
   }
 }
 
-class _PdfRangeBookmarkThumbnail extends StatefulWidget {
-  const _PdfRangeBookmarkThumbnail({super.key, required this.load});
+class BookmarkCover extends StatefulWidget {
+  const BookmarkCover({super.key, required this.load});
 
   final Future<Uint8List> Function() load;
 
   @override
-  State<_PdfRangeBookmarkThumbnail> createState() =>
-      _PdfRangeBookmarkThumbnailState();
+  State<BookmarkCover> createState() => _BookmarkCoverState();
 }
 
-class _PdfRangeBookmarkThumbnailState
-    extends State<_PdfRangeBookmarkThumbnail> {
+class _BookmarkCoverState extends State<BookmarkCover> {
   late final _bytes = widget.load();
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 44,
-      height: 54,
-      child: FutureBuilder(
-        future: _bytes,
-        builder: (context, snapshot) {
-          final bytes = snapshot.data;
-          return bytes != null && bytes.isNotEmpty
-              ? Image.memory(
-                  bytes,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) =>
-                      const Icon(Icons.picture_as_pdf_outlined),
-                )
-              : const Icon(Icons.picture_as_pdf_outlined);
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _BookmarkImage(bytes: _bytes);
+}
+
+class _BookmarkImage extends StatelessWidget {
+  const _BookmarkImage({required this.bytes});
+
+  final Future<Uint8List> bytes;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: bytes,
+    builder: (context, snapshot) {
+      final image = snapshot.connectionState == ConnectionState.done
+          ? snapshot.data
+          : null;
+      if (image == null || image.isEmpty) {
+        return Center(
+          child: snapshot.connectionState == ConnectionState.waiting
+              ? const CircularProgressIndicator()
+              : const Icon(Icons.picture_as_pdf_outlined),
+        );
+      }
+      return Image.memory(
+        image,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => const Icon(Icons.picture_as_pdf_outlined),
+      );
+    },
+  );
 }

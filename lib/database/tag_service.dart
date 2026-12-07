@@ -12,6 +12,7 @@ import '../models/tag_with_id.dart';
 import '../repository/mediaRepository.dart';
 import '../services/app_settings_service.dart';
 import '../services/import_source_normalizer.dart';
+import '../services/local_pdf_bookmark_files.dart';
 import '../services/media_id_resolver.dart';
 import '../services/pdf_range_bookmark_store.dart';
 import '../services/remote_tag_api_client.dart';
@@ -129,7 +130,7 @@ class TagService {
   Future<PdfRangeBookmarkStore> pdfRangeBookmarks() async {
     await initialize();
     return _settings.isStandaloneMode
-        ? const LocalPdfRangeBookmarkStore()
+        ? const LocalPdfRangeBookmarkStore(AppLocalBookmarkFiles())
         : _requireApiClient().pdfRangeBookmarks;
   }
 

@@ -183,7 +183,9 @@ class PdfRangeBookmarkDto(BaseModel):
     title: str
     firstPage: int
     lastPage: int
-    media: MediaItemDto
+    sourceTitle: str
+    hasCopy: bool
+    media: MediaItemDto | None
 
 
 class PdfRangeBookmarksResponse(BaseModel):
