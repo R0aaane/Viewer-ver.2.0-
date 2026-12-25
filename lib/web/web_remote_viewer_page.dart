@@ -401,7 +401,7 @@ class _WebGamepadNavigationShellState
 
 const String _fallbackWebViewerVersion = String.fromEnvironment(
   'PDF_VIEWER_APP_VERSION',
-  defaultValue: '1.0.265+275',
+  defaultValue: '1.0.266+276',
 );
 
 class WebRemoteViewerPage extends StatefulWidget {
