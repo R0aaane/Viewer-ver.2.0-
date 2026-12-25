@@ -415,6 +415,42 @@ class WebHitomiSearchResult {
   });
 }
 
+/// One page of the PDF list, sorted and filtered by the host.
+class WebLibraryPage {
+  final List<WebRemoteEntry> entries;
+  final int total;
+  final int offset;
+
+  /// The requested selection, as far as it is still anywhere in the list.
+  final List<WebRemoteEntry> selected;
+  final Set<String> seriesNames;
+
+  const WebLibraryPage({
+    required this.entries,
+    required this.total,
+    required this.offset,
+    required this.selected,
+    required this.seriesNames,
+  });
+}
+
+/// Library totals and every PDF that can appear on a home shelf.
+class WebLibraryHome {
+  final List<WebRemoteEntry> entries;
+  final int total;
+  final int unreadCount;
+  final int recentCount;
+  final Set<String> seriesNames;
+
+  const WebLibraryHome({
+    required this.entries,
+    required this.total,
+    required this.unreadCount,
+    required this.recentCount,
+    required this.seriesNames,
+  });
+}
+
 class WebSearchQuery {
   final String raw;
   final String? q;
@@ -865,16 +901,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
         final json = await _getJson(path, queryParameters: queryParameters);
         // Older hosts omit tags; retain the existing per-item fallback for them.
         if (tagCacheVersion == _tagCacheVersion) {
-          for (final row in _unwrapItems(json).whereType<Map>()) {
-            final mediaId = row['mediaId']?.toString();
-            final tags = query.untagged ? const [] : row['tags'];
-            if (mediaId == null || tags is! List) continue;
-            final records = tags.whereType<Map>().map(_parseTagRecord).toList(growable: false);
-            _itemTagRecordsCache[mediaId] = Future.value(records);
-            _itemTagsCache[mediaId] = Future.value(
-              records.map((record) => record.tag).toList(growable: false),
-            );
-          }
+          _cacheItemTags(_unwrapItems(json), untagged: query.untagged);
         }
         return _unwrapItems(
           json,
@@ -882,6 +909,82 @@ class WebRemoteApiClient implements PdfPageEditorClient {
       },
     );
   }
+
+  void _cacheItemTags(List<dynamic> rows, {bool untagged = false}) {
+    for (final row in rows.whereType<Map>()) {
+      final mediaId = row['mediaId']?.toString();
+      final tags = untagged ? const [] : row['tags'];
+      if (mediaId == null || tags is! List) continue;
+      final records = tags.whereType<Map>().map(_parseTagRecord).toList(growable: false);
+      _itemTagRecordsCache[mediaId] = Future.value(records);
+      _itemTagsCache[mediaId] = Future.value(
+        records.map((record) => record.tag).toList(growable: false),
+      );
+    }
+  }
+
+  Future<WebLibraryPage> fetchLibraryPage(
+    WebSearchQuery query, {
+    required String folderRaw,
+    required String sort,
+    required int limit,
+    required int offset,
+    String? myList,
+    int? rating,
+    Iterable<Tag> tags = const <Tag>[],
+    Iterable<String> selectedIds = const <String>[],
+    bool includeSeries = false,
+  }) async {
+    final tagCacheVersion = _tagCacheVersion;
+    final json = await _postJson('/library/pdfs', <String, dynamic>{
+      'folderRaw': folderRaw,
+      'q': query.q,
+      'artist': query.artist,
+      'series': query.series,
+      'character': query.character,
+      'name': query.name,
+      'untagged': query.untagged,
+      'sort': sort,
+      'myList': myList,
+      'rating': rating,
+      'tags': tags.map(_tagToJson).toList(growable: false),
+      'limit': limit,
+      'offset': offset,
+      'selectedIds': selectedIds.toList(growable: false),
+      'includeSeries': includeSeries,
+    }, readOnly: true);
+    if (json is! Map<String, dynamic> || json['selected'] is! List) {
+      throw const WebRemoteException('PDF 一覧の形式が不正です');
+    }
+    if (tagCacheVersion == _tagCacheVersion) _cacheItemTags(_unwrapItems(json));
+    return WebLibraryPage(
+      entries: _parseEntries(_unwrapItems(json)),
+      total: _asInt(json['total']) ?? 0,
+      offset: _asInt(json['offset']) ?? 0,
+      selected: _parseEntries(json['selected'] as List),
+      seriesNames: _asStringList(json['seriesNames']).toSet(),
+    );
+  }
+
+  Future<WebLibraryHome> fetchLibraryHome(String folderRaw) async {
+    final json = await _getJson(
+      '/library/home',
+      queryParameters: <String, String>{'folderRaw': folderRaw},
+    );
+    if (json is! Map<String, dynamic> || json['items'] is! List) {
+      throw const WebRemoteException('ホーム情報の形式が不正です');
+    }
+    return WebLibraryHome(
+      entries: _parseEntries(_unwrapItems(json)),
+      total: _asInt(json['total']) ?? 0,
+      unreadCount: _asInt(json['unreadCount']) ?? 0,
+      recentCount: _asInt(json['recentCount']) ?? 0,
+      seriesNames: _asStringList(json['seriesNames']).toSet(),
+    );
+  }
+
+  List<WebRemoteEntry> _parseEntries(List<dynamic> rows) =>
+      rows.whereType<Map>().map(_parseEntry).toList(growable: false);
 
   Future<List<Tag>> fetchItemTags(String mediaId) async {
     return _memoize(_itemTagsCache, mediaId, () async {

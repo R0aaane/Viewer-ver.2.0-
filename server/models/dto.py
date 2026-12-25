@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from server.services.pdf_listing import MyList, SortMode
+
 
 MediaKind = Literal["image", "pdf", "folder"]
 
@@ -197,6 +199,45 @@ class SearchResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class GalleryTagFilter(BaseModel):
+    category: Literal["artist", "series", "character"]
+    name: str = Field(max_length=500)
+
+
+class LibraryPdfsRequest(BaseModel):
+    folderRaw: str
+    q: str | None = None
+    artist: str | None = None
+    series: str | None = None
+    character: str | None = None
+    name: str | None = None
+    untagged: bool = False
+    sort: SortMode = "newest"
+    myList: MyList | None = None
+    rating: int | None = None
+    tags: list[GalleryTagFilter] = Field(default_factory=list, max_length=10)
+    limit: int = Field(default=10, ge=1, le=1000)
+    offset: int = Field(default=0, ge=0)
+    selectedIds: list[str] = Field(default_factory=list, max_length=10000)
+    includeSeries: bool = False
+
+
+class LibraryPdfsResponse(BaseModel):
+    items: list[MediaItemDto]
+    total: int
+    offset: int
+    selected: list[MediaItemDto]
+    seriesNames: list[str]
+
+
+class LibraryHomeResponse(BaseModel):
+    items: list[MediaItemDto]
+    total: int
+    unreadCount: int
+    recentCount: int
+    seriesNames: list[str]
 
 
 class HitomiSearchResultDto(BaseModel):

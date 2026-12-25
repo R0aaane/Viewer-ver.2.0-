@@ -23,6 +23,7 @@ from server.api.routes_media import router as media_router
 from server.api.routes_search import router as search_router
 from server.api.routes_tags import router as tags_router
 from server.core.config import load_settings
+from server.core.json_gzip import JsonGzipMiddleware
 from server.core.logging import configure_logging
 from server.repositories.sqlite_store import SqliteStore
 from server.services.media_index_service import MediaIndexService
@@ -201,6 +202,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Innermost, so it sees complete API answers before other middleware streams them.
+app.add_middleware(JsonGzipMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin for origin in settings.cors_allow_origins if origin != "*"],

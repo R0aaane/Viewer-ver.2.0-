@@ -396,8 +396,8 @@ class SqliteStore:
             ).fetchall()
         return [dict(row) for row in rows], total
 
-    def search_media_records(
-        self,
+    @staticmethod
+    def _media_search_filter(
         *,
         folder_prefix: str | None = None,
         kinds: list[str],
@@ -407,10 +407,8 @@ class SqliteStore:
         name_partial: bool = False,
         any_text: list[str] | None = None,
         untagged: bool = False,
-        limit: int,
-        offset: int,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """Return one page of matching records and the total match count.
+    ) -> tuple[str, list[Any]]:
+        """Build the WHERE clause that selects matching records.
 
         Names must already be normalized. Each tag filter is
         (category, names, partial); every filter must match, by any of its names.
@@ -468,25 +466,62 @@ class SqliteStore:
                 "NOT EXISTS (SELECT 1 FROM media_tag_links AS links"
                 " WHERE links.media_id = media_records.media_id)"
             )
+        return " AND ".join(clauses), params
 
+    def search_media_records(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        **criteria: Any,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return one page of matching records and the total match count.
+
+        See _media_search_filter for the criteria.
+        """
+        where, params = self._media_search_filter(**criteria)
         with self._cursor() as cur:
             matched_ids = [
                 row[0]
                 for row in cur.execute(
-                    f"SELECT media_id FROM media_records WHERE {' AND '.join(clauses)}"
+                    f"SELECT media_id FROM media_records WHERE {where}"
                     " ORDER BY folder_raw COLLATE NOCASE, display_name COLLATE NOCASE",
                     params,
                 )
             ]
-            page_ids = matched_ids[offset : offset + limit]
+        page_ids = matched_ids[offset : offset + limit]
+        return self.list_media_records_by_ids(page_ids), len(matched_ids)
+
+    def list_media_records_by_ids(self, media_ids: list[str]) -> list[dict[str, Any]]:
+        """Return existing records in the order of media_ids."""
+        with self._cursor() as cur:
             rows_by_id = {
                 row["media_id"]: dict(row)
                 for row in cur.execute(
-                    f"SELECT * FROM media_records WHERE media_id IN ({_placeholders(page_ids)})",
-                    page_ids,
+                    f"SELECT * FROM media_records WHERE media_id IN ({_placeholders(media_ids)})",
+                    media_ids,
                 )
             }
-        return [rows_by_id[media_id] for media_id in page_ids], len(matched_ids)
+        return [rows_by_id[media_id] for media_id in media_ids if media_id in rows_by_id]
+
+    def list_matching_media_with_stats(self, **criteria: Any) -> list[dict[str, Any]]:
+        """Return what sorting needs for every match; added_at is None without stats."""
+        where, params = self._media_search_filter(**criteria)
+        with self._cursor() as cur:
+            rows = cur.execute(
+                f"""
+                SELECT media_id, display_name, modified_at,
+                       added_at, last_viewed_at, view_count
+                  FROM media_records
+             LEFT JOIN (SELECT media_id AS stats_media_id,
+                               added_at, last_viewed_at, view_count
+                          FROM media_stats)
+                    ON stats_media_id = media_id
+                 WHERE {where}
+                """,
+                params,
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def ensure_media_stats(self, media_ids: list[str], *, added_at: str) -> None:
         unique_ids = list(

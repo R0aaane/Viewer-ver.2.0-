@@ -439,7 +439,13 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   List<WebRemoteFolder> _folders = const <WebRemoteFolder>[];
   List<WebRemoteEntry> _entries = const <WebRemoteEntry>[];
   List<WebRemoteEntry> _homeEntries = const <WebRemoteEntry>[];
-  List<WebRemoteEntry> _homePreviewEntries = const <WebRemoteEntry>[];
+  int _entriesTotal = 0;
+  int _entriesLoadVersion = 0;
+  // Page and order of the entries on screen, restored when the next page fails.
+  int _loadedPage = 1;
+  _WebBrowserSortMode _loadedSortMode = _WebBrowserSortMode.newest;
+  // The home shelves' PDFs, not the whole library; see WebLibraryHome.
+  WebLibraryHome? _home;
   int _homeLoadVersion = 0;
   int _rangeBookmarkShelfRevision = 0;
   Set<String> _webSeriesSuggestions = const <String>{};
@@ -474,7 +480,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   String _hitomiSubmittedQuery = '';
   Timer? _remoteRefreshTimer;
   DateTime? _latestObservedLibraryScanAt;
-  int _webSeriesSuggestionLoadVersion = 0;
   int _hitomiSearchLoadVersion = 0;
   bool _hitomiSearching = false;
   bool _hitomiImporting = false;
@@ -484,7 +489,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   final Map<int, WebHitomiSearchResult> _hitomiSelectedResults = {};
   Set<int> _hitomiImportedIds = {};
   bool _bulkSelectionMode = false;
-  final Set<String> _selectedMediaIds = <String>{};
+  final Map<String, WebRemoteEntry> _bulkSelectedEntries =
+      <String, WebRemoteEntry>{};
   String? _hitomiSearchErrorMessage;
   List<WebHitomiSearchResult> _hitomiSearchResults =
       const <WebHitomiSearchResult>[];
@@ -590,6 +596,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       }
       if (mounted) setState(() => _favorites = next);
     }
+    if (client == _client) {
+      await _refreshHomeEntries(force: true, quiet: true);
+    }
   }
 
   int? _ratingForEntry(WebRemoteEntry entry) {
@@ -614,6 +623,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     await prefs.setString(_ratingsPrefsKey, jsonEncode(next));
     if (!mounted) return;
     setState(() => _ratingsById = next);
+    if (client != null && client == _client) {
+      await _refreshHomeEntries(force: true, quiet: true);
+    }
   }
 
   @override
@@ -765,6 +777,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         _readingProgressService = null;
         _folders = const <WebRemoteFolder>[];
         _entries = const <WebRemoteEntry>[];
+        _entriesTotal = 0;
         _homeEntries = const <WebRemoteEntry>[];
         _homeRecentActivityById = const <String, ReadingProgressEntry>{};
         _libraryRoot = null;
@@ -788,6 +801,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         _readingProgressService = null;
         _folders = const <WebRemoteFolder>[];
         _entries = const <WebRemoteEntry>[];
+        _entriesTotal = 0;
         _homeEntries = const <WebRemoteEntry>[];
         _homeRecentActivityById = const <String, ReadingProgressEntry>{};
         _libraryRoot = null;
@@ -834,7 +848,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         _surface = _WebRemoteSurface.home;
         _homeEntries = const <WebRemoteEntry>[];
         _homeRecentActivityById = const <String, ReadingProgressEntry>{};
-        _homePreviewEntries = const <WebRemoteEntry>[];
         _homeLoading = false;
         _homeErrorMessage = null;
         _statusMessage = '接続済み: ${_settings.clientApiBaseUrl}';
@@ -857,6 +870,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         _readingProgressService = null;
         _folders = const <WebRemoteFolder>[];
         _entries = const <WebRemoteEntry>[];
+        _entriesTotal = 0;
         _homeEntries = const <WebRemoteEntry>[];
         _homeRecentActivityById = const <String, ReadingProgressEntry>{};
         _libraryRoot = null;
@@ -876,109 +890,121 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     }
   }
 
-  Future<void> _loadEntries({
-    bool reuseHomeOnEmptyQuery = true,
-    bool resetPage = true,
-  }) async {
+  Future<void> _loadEntries({bool resetPage = true}) =>
+      _loadEntriesPage(resetPage ? 1 : _browserPage);
+
+  /// Loads one page of the list from the host. With [sameList], only the page
+  /// or the order changes, so the current selection stays as it is.
+  Future<void> _loadEntriesPage(int page, {bool sameList = false}) async {
+    final loadVersion = ++_entriesLoadVersion;
     final client = _client;
     final folderRaw = _selectedFolderRaw;
     if (client == null || folderRaw == null || folderRaw.trim().isEmpty) {
       setState(() {
         _entries = const <WebRemoteEntry>[];
+        _entriesTotal = 0;
         _selectedEntry = null;
+        _isLoading = false;
       });
       return;
     }
+    bool isCurrent() =>
+        mounted && client == _client && loadVersion == _entriesLoadVersion;
 
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      if (sameList) _browserPage = page;
     });
 
+    final sortMode = _browserSortMode;
     try {
       final rawQuery = _searchController.text.trim();
       final myListKind = _browseMyListKind;
-      List<WebRemoteEntry> fetched;
-      if (myListKind != null) {
-        fetched = _webHomeMyListEntries(_homeEntries, myListKind);
-        if (rawQuery.isNotEmpty) {
-          final searched = await _loadPdfEntries(
-            client,
-            folderRaw: folderRaw,
-            rawQuery: rawQuery,
-          );
-          final searchedIds = searched.map((entry) => entry.stableId).toSet();
-          fetched = fetched
-              .where((entry) => searchedIds.contains(entry.stableId))
-              .toList(growable: false);
-        }
-      } else {
-        fetched =
-            rawQuery.isEmpty && reuseHomeOnEmptyQuery && _homeEntries.isNotEmpty
-            ? _homeEntries
-            : _sortedPdfEntries(
-                await _loadPdfEntries(
-                  client,
-                  folderRaw: folderRaw,
-                  rawQuery: rawQuery,
-                ),
-              );
-      }
       final selectedTags = _browserTagFilters.values.toList();
-      if (selectedTags.isNotEmpty) {
-        final tagsById = await _loadBrowserTags(client, fetched);
-        if (!mounted || client != _client || folderRaw != _selectedFolderRaw) return;
-        fetched = fetched.where((entry) => matchesGalleryTags(
-          tagsById[entry.resolvedMediaId] ?? const <Tag>[],
-          selectedTags,
-        )).toList();
-      }
-      final filtered = _sortBrowserEntries(_applyFilter(fetched));
+      final selectedIds = sameList
+          ? const <String>{}
+          : <String>{
+              ..._bulkSelectedEntries.keys,
+              if (_selectedEntry?.mediaId case final String mediaId) mediaId,
+            };
+      final result = await client.fetchLibraryPage(
+        _buildPdfOnlySearchQuery(rawQuery),
+        folderRaw: folderRaw,
+        sort: sortMode.name,
+        limit: _browserPageSize,
+        offset: (page - 1) * _browserPageSize,
+        myList: myListKind?.name,
+        rating: myListKind == _WebHomeMyListKind.rating
+            ? _homeRatingShelfRating
+            : null,
+        tags: selectedTags,
+        selectedIds: selectedIds,
+        includeSeries: !sameList,
+      );
+      if (!isCurrent()) return;
+      final loadedPage = result.offset ~/ _browserPageSize + 1;
       final previousSelectedId = _selectedEntry?.stableId;
-      WebRemoteEntry? nextSelected = _selectedEntry;
-      if (nextSelected != null) {
-        final stableId = nextSelected.stableId;
-        nextSelected = filtered
-            .where((entry) => entry.stableId == stableId)
-            .cast<WebRemoteEntry?>()
+      var nextSelected = _selectedEntry;
+      if (!sameList && nextSelected != null) {
+        nextSelected = result.selected
+            .where((entry) => entry.stableId == previousSelectedId)
             .firstOrNull;
       }
-      nextSelected ??= filtered.cast<WebRemoteEntry?>().firstOrNull;
-      if (!mounted) return;
+      if (loadedPage == 1) nextSelected ??= result.entries.firstOrNull;
       setState(() {
-        _entries = filtered;
-        _selectedMediaIds.removeWhere(
-          (mediaId) => !filtered.any((entry) => entry.mediaId == mediaId),
-        );
+        _entries = result.entries;
+        _entriesTotal = result.total;
+        _browserPage = _loadedPage = loadedPage;
+        _loadedSortMode = sortMode;
         _selectedEntry = nextSelected;
         if (nextSelected?.stableId != previousSelectedId ||
             nextSelected == null ||
             nextSelected.isFolder) {
           _showBrowserInspector = false;
         }
-        if (resetPage) {
-          _browserPage = 1;
+        if (sameList) return;
+        final stillListed = {
+          for (final entry in result.selected) entry.mediaId: entry,
+        };
+        for (final mediaId in selectedIds) {
+          // Skip entries that were deselected while the page was loading.
+          if (!_bulkSelectedEntries.containsKey(mediaId)) continue;
+          final entry = stillListed[mediaId];
+          if (entry == null) {
+            _bulkSelectedEntries.remove(mediaId);
+          } else {
+            _bulkSelectedEntries[mediaId] = entry;
+          }
         }
-        if (rawQuery.isEmpty && myListKind == null && selectedTags.isEmpty) {
-          _homeEntries = filtered;
-          _homeErrorMessage = null;
-        }
+        _webSeriesSuggestions = result.seriesNames;
         _statusMessage = myListKind == null
             ? rawQuery.isEmpty && selectedTags.isEmpty
-                  ? 'PDF 一覧: ${filtered.length}件'
-                  : 'PDF 検索: ${filtered.length}件'
-            : 'マイリスト（${_webHomeMyListLabel(myListKind)}）: ${filtered.length}件';
+                  ? 'PDF 一覧: ${result.total}件'
+                  : 'PDF 検索: ${result.total}件'
+            : 'マイリスト（${_webHomeMyListLabel(myListKind)}）: ${result.total}件';
       });
-      unawaited(_refreshWebSeriesSuggestions(filtered));
     } catch (error) {
-      if (!mounted) return;
+      if (!isCurrent()) return;
+      if (sameList) {
+        // Keep the page on screen usable.
+        setState(() {
+          _browserPage = _loadedPage;
+          _browserSortMode = _loadedSortMode;
+        });
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        return;
+      }
       setState(() {
         _entries = const <WebRemoteEntry>[];
+        _entriesTotal = 0;
         _selectedEntry = null;
         _errorMessage = error.toString();
       });
     } finally {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           _isLoading = false;
         });
@@ -986,91 +1012,16 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     }
   }
 
-  List<WebRemoteEntry> _sortedPdfEntries(Iterable<WebRemoteEntry> entries) {
-    final sorted = entries.toList(growable: false);
-    sorted.sort(_compareEntriesByModifiedThenName);
-    return sorted;
-  }
-
-  int _compareEntriesByModifiedThenName(
-    WebRemoteEntry left,
-    WebRemoteEntry right,
-  ) {
-    final leftModified = left.modifiedAt?.millisecondsSinceEpoch ?? 0;
-    final rightModified = right.modifiedAt?.millisecondsSinceEpoch ?? 0;
-    final modifiedCompare = rightModified.compareTo(leftModified);
-    if (modifiedCompare != 0) {
-      return modifiedCompare;
-    }
-    return left.displayName.toLowerCase().compareTo(
-      right.displayName.toLowerCase(),
-    );
-  }
-
   DateTime? _recentSortDateForEntry(WebRemoteEntry entry) {
     return _recentActivityForEntry(entry)?.lastReadAt.toLocal() ??
         _lastViewedAtForEntry(entry);
   }
 
-  List<WebRemoteEntry> _sortBrowserEntries(Iterable<WebRemoteEntry> entries) {
-    final sorted = entries.toList(growable: false);
-    switch (_browserSortMode) {
-      case _WebBrowserSortMode.newest:
-        sorted.sort((left, right) {
-          final addedCompare = _addedAtForEntry(
-            right,
-          ).compareTo(_addedAtForEntry(left));
-          if (addedCompare != 0) {
-            return addedCompare;
-          }
-          return _compareEntriesByModifiedThenName(left, right);
-        });
-        break;
-      case _WebBrowserSortMode.unread:
-        sorted.sort((left, right) {
-          final leftUnread = _isUnreadEntry(left);
-          final rightUnread = _isUnreadEntry(right);
-          if (leftUnread != rightUnread) {
-            return rightUnread ? 1 : -1;
-          }
-          final addedCompare = _addedAtForEntry(
-            right,
-          ).compareTo(_addedAtForEntry(left));
-          if (addedCompare != 0) {
-            return addedCompare;
-          }
-          return _compareEntriesByModifiedThenName(left, right);
-        });
-        break;
-      case _WebBrowserSortMode.recentlyViewed:
-        sorted.sort((left, right) {
-          final leftViewed = _recentSortDateForEntry(left);
-          final rightViewed = _recentSortDateForEntry(right);
-          final leftHasViewed = leftViewed != null;
-          final rightHasViewed = rightViewed != null;
-          if (leftHasViewed != rightHasViewed) {
-            return rightHasViewed ? 1 : -1;
-          }
-          if (leftViewed != null && rightViewed != null) {
-            final viewedCompare = rightViewed.compareTo(leftViewed);
-            if (viewedCompare != 0) {
-              return viewedCompare;
-            }
-          }
-          final addedCompare = _addedAtForEntry(
-            right,
-          ).compareTo(_addedAtForEntry(left));
-          if (addedCompare != 0) {
-            return addedCompare;
-          }
-          return _compareEntriesByModifiedThenName(left, right);
-        });
-        break;
-    }
-    return sorted;
-  }
-
-  Future<void> _refreshHomeEntries({bool force = false}) async {
+  /// With [quiet], the shown home stays as it is until the answer arrives.
+  Future<void> _refreshHomeEntries({
+    bool force = false,
+    bool quiet = false,
+  }) async {
     if (!mounted) return;
     final client = _client;
     final readingProgressService = _readingProgressService;
@@ -1093,50 +1044,38 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     final loadVersion = ++_homeLoadVersion;
     bool isCurrent() =>
         mounted && identical(client, _client) && loadVersion == _homeLoadVersion;
-    final showPreview = _homeEntries.isEmpty;
-    setState(() {
-      _homeLoading = true;
-      _homePreviewEntries = const <WebRemoteEntry>[];
-      _homeErrorMessage = null;
-    });
+    final firstLoad = _homeEntries.isEmpty;
+    if (!quiet) {
+      setState(() {
+        _homeLoading = true;
+        _homeErrorMessage = null;
+      });
+    }
 
     try {
       final recentActivityFuture = readingProgressService
           .fetchRecent(limit: 200)
           .catchError((_) => const <ReadingProgressEntry>[]);
-      final fetched = await _loadPdfEntries(
-        client,
-        folderRaw: folderRaw,
-        rawQuery: '',
-        onFirstPage: showPreview
-            ? (entries) {
-                if (!isCurrent()) return;
-                setState(() => _homePreviewEntries = entries);
-              }
-            : null,
-      );
-      if (!isCurrent()) return;
-      final sorted = _sortedPdfEntries(fetched);
-      setState(() {
-        _homeEntries = sorted;
-        _homePreviewEntries = const <WebRemoteEntry>[];
-        _homeLoading = false;
-      });
-      if (showPreview && _surface == _WebRemoteSurface.home) {
-        unawaited(_refreshWebSeriesSuggestions(sorted));
-      }
-
+      final home = await client.fetchLibraryHome(folderRaw);
       final recentActivity = await recentActivityFuture;
       if (!isCurrent()) return;
       setState(() {
+        _home = home;
+        _homeEntries = home.entries;
         _homeRecentActivityById =
-            _mapHomeRecentActivity(_homeEntries, recentActivity);
+            _mapHomeRecentActivity(home.entries, recentActivity);
+        _homeLoading = false;
+        _homeErrorMessage = null;
+        if (firstLoad && _surface == _WebRemoteSurface.home) {
+          _webSeriesSuggestions = home.seriesNames;
+        }
       });
     } catch (error) {
       if (!isCurrent()) return;
       setState(() {
         _homeLoading = false;
-        _homeErrorMessage = error.toString();
+        // A background refresh keeps the last known home.
+        if (!quiet) _homeErrorMessage = error.toString();
       });
     }
   }
@@ -1238,11 +1177,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         .toList(growable: false);
   }
 
+  /// Loads every PDF. Only the tag picker needs this, when it is opened.
   Future<List<WebRemoteEntry>> _loadPdfEntries(
     WebRemoteApiClient client, {
     required String folderRaw,
     required String rawQuery,
-    ValueChanged<List<WebRemoteEntry>>? onFirstPage,
   }) async {
     final query = _buildPdfOnlySearchQuery(rawQuery);
     const pageSize = 1000;
@@ -1250,20 +1189,15 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     var offset = 0;
 
     while (true) {
-      final firstPage = offset == 0 && onFirstPage != null;
-      final limit = firstPage ? 24 : pageSize;
       final page = await client.search(
         query,
         folderRaw: folderRaw,
         kind: 'pdf',
-        limit: limit,
+        limit: pageSize,
         offset: offset,
       );
       entries.addAll(page.where((entry) => entry.isPdf));
-      if (page.length < limit) break;
-      if (firstPage && entries.isNotEmpty) {
-        onFirstPage?.call(entries.take(10).toList(growable: false));
-      }
+      if (page.length < pageSize) break;
       offset += page.length;
     }
 
@@ -1282,59 +1216,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       name: parsed.name,
       untagged: parsed.untagged,
     );
-  }
-
-  Future<void> _refreshWebSeriesSuggestions(
-    List<WebRemoteEntry> entries,
-  ) async {
-    final loadVersion = ++_webSeriesSuggestionLoadVersion;
-    final client = _client;
-    final folderRaw = _selectedFolderRaw;
-    if (client == null || entries.isEmpty) {
-      if (mounted) {
-        setState(() => _webSeriesSuggestions = const <String>{});
-      }
-      return;
-    }
-
-    final next = <String>{};
-    var processed = 0;
-    for (final entry in entries.take(300)) {
-      if (++processed % 64 == 0) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      if (!mounted || client != _client || folderRaw != _selectedFolderRaw ||
-          loadVersion != _webSeriesSuggestionLoadVersion) {
-        return;
-      }
-      final mediaId = entry.mediaId?.trim();
-      if (mediaId == null || mediaId.isEmpty) continue;
-      try {
-        final tags = await client.fetchItemTags(mediaId);
-        if (!mounted || client != _client || folderRaw != _selectedFolderRaw ||
-            loadVersion != _webSeriesSuggestionLoadVersion) {
-          return;
-        }
-        for (final tag in tags) {
-          if (tag.category != TagCategory.series) continue;
-          final name = tag.name.trim();
-          if (name.isNotEmpty) next.add(name);
-        }
-      } catch (_) {}
-    }
-    if (!mounted || client != _client || folderRaw != _selectedFolderRaw ||
-        loadVersion != _webSeriesSuggestionLoadVersion) {
-      return;
-    }
-    if (next.length == _webSeriesSuggestions.length &&
-        next.containsAll(_webSeriesSuggestions)) {
-      return;
-    }
-    setState(() => _webSeriesSuggestions = next);
-  }
-
-  List<WebRemoteEntry> _applyFilter(List<WebRemoteEntry> items) {
-    return items.where((entry) => entry.isPdf).toList();
   }
 
   Future<Map<String, List<Tag>>> _loadBrowserTags(
@@ -1424,21 +1305,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     return _browserPage.clamp(1, totalPages);
   }
 
-  List<WebRemoteEntry> _browserEntriesForPage(
-    List<WebRemoteEntry> entries,
-    int page,
-  ) {
-    if (entries.isEmpty) {
-      return const <WebRemoteEntry>[];
-    }
-    final start = (page - 1) * _browserPageSize;
-    if (start >= entries.length) {
-      return const <WebRemoteEntry>[];
-    }
-    final end = (start + _browserPageSize).clamp(0, entries.length);
-    return entries.sublist(start, end);
-  }
-
   List<int?> _browserPagerItems(int currentPage, int totalPages) {
     if (totalPages <= 7) {
       return List<int?>.generate(totalPages, (index) => index + 1);
@@ -1485,11 +1351,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       final selected = page == currentPage;
       final onPressed = selected
           ? null
-          : () {
-              setState(() {
-                _browserPage = page;
-              });
-            };
+          : () => _loadEntriesPage(page, sameList: true);
       if (selected) {
         return FilledButton(
           onPressed: onPressed,
@@ -1525,11 +1387,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           children: <Widget>[
             OutlinedButton.icon(
               onPressed: currentPage > 1
-                  ? () {
-                      setState(() {
-                        _browserPage = currentPage - 1;
-                      });
-                    }
+                  ? () => _loadEntriesPage(currentPage - 1, sameList: true)
                   : null,
               icon: const Icon(Icons.chevron_left),
               label: const Text('前'),
@@ -1549,11 +1407,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                   : pageButton(item),
             OutlinedButton.icon(
               onPressed: currentPage < totalPages
-                  ? () {
-                      setState(() {
-                        _browserPage = currentPage + 1;
-                      });
-                    }
+                  ? () => _loadEntriesPage(currentPage + 1, sameList: true)
                   : null,
               icon: const Icon(Icons.chevron_right),
               label: const Text('次'),
@@ -1679,7 +1533,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
 
       client.clearCaches();
       await _refreshHomeEntries(force: true);
-      await _loadEntries();
+      await _loadEntries(resetPage: false);
     } catch (_) {
       return;
     }
@@ -1793,9 +1647,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     }
     setState(() {
       _browserSortMode = mode;
-      _entries = _sortBrowserEntries(_entries);
-      _browserPage = 1;
     });
+    unawaited(_loadEntriesPage(1, sameList: true));
   }
 
   void _setBrowserDisplayMode(_WebBrowserDisplayMode mode) {
@@ -1891,29 +1744,15 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     if (mounted && client == _client) {
       setState(() => _rangeBookmarkShelfRevision++);
     }
-    final readingProgressService = _readingProgressService;
-    if (!mounted || client != _client || readingProgressService == null) {
-      return;
-    }
+    if (!mounted || client != _client) return;
 
     // Viewing a PDF updates its stats and progress without changing the library.
-    final homeLoadVersion = _homeLoadVersion;
-    try {
-      final activity = await readingProgressService.fetchRecent(limit: 200);
-      if (!mounted || client != _client || homeLoadVersion != _homeLoadVersion) {
-        return;
-      }
-      setState(() {
-        _homeRecentActivityById = _mapHomeRecentActivity(_homeEntries, activity);
-        if (_browserSortMode != _WebBrowserSortMode.newest) {
-          _entries = _sortBrowserEntries(_entries);
-        }
-      });
-      if (_browseMyListKind != null && _searchController.text.trim().isEmpty) {
-        await _loadEntries(resetPage: false);
-      }
-    } catch (_) {
-      // Keep the last known reading history if the host cannot be reached.
+    await _refreshHomeEntries(force: true, quiet: true);
+    if (!mounted || client != _client) return;
+    if (_browseMyListKind != null && _searchController.text.trim().isEmpty) {
+      await _loadEntries(resetPage: false);
+    } else if (_browserSortMode != _WebBrowserSortMode.newest) {
+      await _loadEntriesPage(_browserPage, sameList: true);
     }
   }
 
@@ -2352,7 +2191,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     setState(() {
       _bulkSelectionMode = !_bulkSelectionMode;
       if (!_bulkSelectionMode) {
-        _selectedMediaIds.clear();
+        _bulkSelectedEntries.clear();
       }
     });
   }
@@ -2361,16 +2200,14 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     final mediaId = entry.mediaId?.trim();
     if (mediaId == null || mediaId.isEmpty) return;
     setState(() {
-      if (!_selectedMediaIds.add(mediaId)) {
-        _selectedMediaIds.remove(mediaId);
+      if (_bulkSelectedEntries.remove(mediaId) == null) {
+        _bulkSelectedEntries[mediaId] = entry;
       }
     });
   }
 
   Future<void> _deleteSelectedEntries() async {
-    final selectedEntries = _entries
-        .where((entry) => _selectedMediaIds.contains(entry.mediaId))
-        .toList(growable: false);
+    final selectedEntries = _bulkSelectedEntries.values.toList(growable: false);
     if (selectedEntries.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2402,7 +2239,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     if (completed != true || !mounted) return;
     setState(() {
       _selectedEntry = null;
-      _selectedMediaIds.clear();
+      _bulkSelectedEntries.clear();
       _bulkSelectionMode = false;
     });
     await _refreshHomeEntries(force: true);
@@ -2987,8 +2824,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
               actions: <Widget>[
                 if (_surface == _WebRemoteSurface.browse && _bulkSelectionMode)
                   IconButton(
-                    tooltip: '${_selectedMediaIds.length}件を削除',
-                    onPressed: _selectedMediaIds.isEmpty || _actionBusy
+                    tooltip: '${_bulkSelectedEntries.length}件を削除',
+                    onPressed: _bulkSelectedEntries.isEmpty || _actionBusy
                         ? null
                         : _deleteSelectedEntries,
                     icon: const Icon(Icons.delete_outline),
@@ -3698,13 +3535,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     }
 
     final entries = _homeEntries;
-    final recentCutoff = DateTime.now().subtract(const Duration(days: 7));
-    var unreadCount = 0;
-    var recentCount = 0;
-    for (final entry in entries) {
-      if (_isUnreadEntry(entry)) unreadCount++;
-      if (_addedAtForEntry(entry).isAfter(recentCutoff)) recentCount++;
-    }
+    final home = entries.isEmpty ? null : _home;
+    final totalCount = home?.total ?? 0;
+    final unreadCount = home?.unreadCount ?? 0;
     final resume = _buildHomeResumeData(entries);
     final sections = _buildHomeSections(
       entries,
@@ -3736,12 +3569,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           ),
           const SizedBox(height: 16),
           _WebHomeHeroCard(
-            totalCount: entries.isEmpty && (_homeLoading || _homePreviewEntries.isNotEmpty)
-                ? null
-                : entries.length,
+            totalCount: entries.isEmpty && _homeLoading ? null : totalCount,
             unreadCount: unreadCount,
-            viewedCount: entries.length - unreadCount,
-            recentCount: recentCount,
+            viewedCount: totalCount - unreadCount,
+            recentCount: home?.recentCount ?? 0,
             isBusy: _homeLoading || _isConnecting || _actionBusy,
             onImportUrl: _canAccessUrlImport && !_actionBusy
                 ? _importUrlToCurrentFolder
@@ -3756,18 +3587,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
             onRefresh: () => _refreshHomeEntries(force: true),
           ),
           const SizedBox(height: 16),
-          if (_homePreviewEntries.isNotEmpty)
-            _WebHomeSection(
-              section: _WebHomeSectionData(
-                title: '読み込んだ作品',
-                subtitle: _homeErrorMessage ?? '残りのライブラリを読み込み中です。',
-                icon: Icons.picture_as_pdf_outlined,
-                entries: _homePreviewEntries,
-              ),
-              client: _client,
-              onOpen: _openPdfFromHome,
-            )
-          else if (_homeLoading && entries.isEmpty)
+          if (_homeLoading && entries.isEmpty)
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -3919,7 +3739,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         _ResponsiveBrowserHeader(
           folderName: '$rootLabel / PDF',
           folderPath: currentFolderRaw,
-          itemCount: _entries.length,
+          itemCount: _entriesTotal,
           searchController: _searchController,
           seriesSuggestions: _webSeriesSuggestions,
           isLoading: _isLoading,
@@ -3992,9 +3812,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       currentFolderRaw: currentFolderRaw,
       parentFolder: parentFolder,
     );
-    final totalPages = _browserTotalPages(_entries.length);
+    final totalPages = _browserTotalPages(_entriesTotal);
     final currentPage = _clampBrowserPage(totalPages);
-    final pageEntries = _browserEntriesForPage(_entries, currentPage);
+    final pageEntries = _entries;
 
     return RefreshIndicator(
       onRefresh: _loadEntries,
@@ -4031,21 +3851,21 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
               itemCount:
                   pageEntries.length +
                   1 +
-                  (_entries.length > _browserPageSize ? 1 : 0),
+                  (_entriesTotal > _browserPageSize ? 1 : 0),
               separatorBuilder: (context, index) =>
                   SizedBox(height: compact ? 10 : 12),
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return controls;
                 }
-                if (index == 1 && _entries.length > _browserPageSize) {
+                if (index == 1 && _entriesTotal > _browserPageSize) {
                   return _buildBrowserPager(
                     currentPage: currentPage,
                     totalPages: totalPages,
                   );
                 }
                 final entryIndex =
-                    index - 1 - (_entries.length > _browserPageSize ? 1 : 0);
+                    index - 1 - (_entriesTotal > _browserPageSize ? 1 : 0);
                 final entry = pageEntries[entryIndex];
                 final selected = _selectedEntry?.stableId == entry.stableId;
                 return _EntryCard(
@@ -4054,7 +3874,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                   entry: entry,
                   selected: selected,
                   selectionMode: _bulkSelectionMode,
-                  batchSelected: _selectedMediaIds.contains(entry.mediaId),
+                  batchSelected: _bulkSelectedEntries.containsKey(entry.mediaId),
                   onTap: () => _bulkSelectionMode && !entry.isFolder
                       ? _toggleBulkSelection(entry)
                       : _handleEntryTap(entry, splitView: splitView),
@@ -4077,9 +3897,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       currentFolderRaw: currentFolderRaw,
       parentFolder: parentFolder,
     );
-    final totalPages = _browserTotalPages(_entries.length);
+    final totalPages = _browserTotalPages(_entriesTotal);
     final currentPage = _clampBrowserPage(totalPages);
-    final pageEntries = _browserEntriesForPage(_entries, currentPage);
+    final pageEntries = _entries;
 
     return RefreshIndicator(
       onRefresh: _loadEntries,
@@ -4116,21 +3936,21 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
               itemCount:
                   pageEntries.length +
                   1 +
-                  (_entries.length > _browserPageSize ? 1 : 0),
+                  (_entriesTotal > _browserPageSize ? 1 : 0),
               separatorBuilder: (context, index) =>
                   SizedBox(height: compact ? 10 : 14),
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return controls;
                 }
-                if (index == 1 && _entries.length > _browserPageSize) {
+                if (index == 1 && _entriesTotal > _browserPageSize) {
                   return _buildBrowserPager(
                     currentPage: currentPage,
                     totalPages: totalPages,
                   );
                 }
                 final entryIndex =
-                    index - 1 - (_entries.length > _browserPageSize ? 1 : 0);
+                    index - 1 - (_entriesTotal > _browserPageSize ? 1 : 0);
                 final entry = pageEntries[entryIndex];
                 final selected = _selectedEntry?.stableId == entry.stableId;
                 return _EntrySingleTileCard(
@@ -4139,7 +3959,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                   entry: entry,
                   selected: selected,
                   selectionMode: _bulkSelectionMode,
-                  batchSelected: _selectedMediaIds.contains(entry.mediaId),
+                  batchSelected: _bulkSelectedEntries.containsKey(entry.mediaId),
                   onTap: () => _bulkSelectionMode && !entry.isFolder
                       ? _toggleBulkSelection(entry)
                       : _handleEntryTap(entry, splitView: splitView),
@@ -4161,9 +3981,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       currentFolderRaw: currentFolderRaw,
       parentFolder: parentFolder,
     );
-    final totalPages = _browserTotalPages(_entries.length);
+    final totalPages = _browserTotalPages(_entriesTotal);
     final currentPage = _clampBrowserPage(totalPages);
-    final pageEntries = _browserEntriesForPage(_entries, currentPage);
+    final pageEntries = _entries;
 
     return RefreshIndicator(
       onRefresh: _loadEntries,
@@ -4258,7 +4078,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                         entry: entry,
                         selected: selected,
                         selectionMode: _bulkSelectionMode,
-                        batchSelected: _selectedMediaIds.contains(
+                        batchSelected: _bulkSelectedEntries.containsKey(
                           entry.mediaId,
                         ),
                         onTap: () => _bulkSelectionMode && !entry.isFolder

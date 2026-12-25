@@ -12,6 +12,9 @@ from server.models.dto import (
     HitomiImportedRequest,
     HitomiImportedResponse,
     HitomiSearchResponse,
+    LibraryHomeResponse,
+    LibraryPdfsRequest,
+    LibraryPdfsResponse,
     SearchResponse,
 )
 from server.services.auth_service import require_bearer_token
@@ -98,6 +101,48 @@ def search_media(
         )
     )
     return SearchResponse(items=items, total=total, limit=safe_limit, offset=safe_offset)
+
+
+@router.post("/library/pdfs", response_model=LibraryPdfsResponse)
+def list_library_pdfs(request: Request, payload: LibraryPdfsRequest) -> LibraryPdfsResponse:
+    """One page of the Web viewer's PDF list, sorted and filtered by the host."""
+    _validate_requested_folder(request, payload.folderRaw)
+    if not _is_allowed_folder(payload.folderRaw, _configured_media_roots(request)):
+        return LibraryPdfsResponse(items=[], total=0, offset=0, selected=[], seriesNames=[])
+    return LibraryPdfsResponse(
+        **request.app.state.metadata_store.list_library_pdfs(
+            SearchQuery(
+                q=payload.q,
+                artist=payload.artist,
+                series=payload.series,
+                character=payload.character,
+                name=payload.name,
+                kind="pdf",
+                folder_raw=payload.folderRaw,
+                limit=payload.limit,
+                offset=payload.offset,
+            ),
+            untagged=payload.untagged,
+            sort=payload.sort,
+            my_list=payload.myList,
+            rating=payload.rating,
+            tags=[(tag.category, tag.name) for tag in payload.tags],
+            selected_ids=payload.selectedIds,
+            include_series=payload.includeSeries,
+        )
+    )
+
+
+@router.get("/library/home", response_model=LibraryHomeResponse)
+def get_library_home(request: Request, folderRaw: str) -> LibraryHomeResponse:
+    _validate_requested_folder(request, folderRaw)
+    if not _is_allowed_folder(folderRaw, _configured_media_roots(request)):
+        return LibraryHomeResponse(
+            items=[], total=0, unreadCount=0, recentCount=0, seriesNames=[]
+        )
+    return LibraryHomeResponse(
+        **request.app.state.metadata_store.get_library_home(folderRaw)
+    )
 
 
 @router.get("/hitomi/search", response_model=HitomiSearchResponse)

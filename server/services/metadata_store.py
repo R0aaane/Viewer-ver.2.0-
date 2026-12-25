@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import logging
 import os
@@ -9,7 +10,7 @@ import re
 import shutil
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,6 +18,16 @@ from urllib.parse import quote
 from server.core.errors import bad_request, not_found
 from server.repositories.sqlite_store import SqliteStore
 from server.services.hitomi_import_match import imported_gallery_ids
+from server.services.pdf_listing import (
+    RECENT_ACTIVITY_LIMIT,
+    SERIES_SOURCE_LIMIT,
+    SORT_KEYS,
+    ListedPdf,
+    MyList,
+    SortMode,
+    filter_my_list,
+    home_shelf_members,
+)
 from server.services.tag_alias_service import TagAliasService
 
 
@@ -71,6 +82,18 @@ def _parse_datetime(raw: str | None) -> datetime | None:
         return datetime.fromisoformat(raw)
     except ValueError:
         return None
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _epoch_us(raw: str | None) -> int | None:
+    parsed = _parse_datetime(raw)
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return (parsed - _EPOCH) // timedelta(microseconds=1)
 
 
 def _parse_epoch(raw: Any) -> int | None:
@@ -1141,23 +1164,164 @@ class MetadataStore:
                 kind=query.kind, folder_prefix=folder_prefix, limit=query.limit, offset=query.offset
             )
         else:
-            rows, total = self._search_filtered_records(query, folder_prefix)
+            criteria = self._search_criteria(query, folder_prefix)
+            rows, total = (
+                self._db.search_media_records(**criteria, limit=query.limit, offset=query.offset)
+                if criteria is not None
+                else ([], 0)
+            )
         sliced = [self._row_to_media_dict(row) for row in rows]
         if query.include_tags:
-            tags_by_media_id = self._db.list_tag_links_for_media_ids(
-                [row["mediaId"] for row in sliced]
-            )
-            for row in sliced:
-                row["tags"] = [
-                    {"tagId": tag["tag_id"], "name": tag["name"], "category": tag["category"]}
-                    for tag in tags_by_media_id.get(row["mediaId"], [])
-                ]
+            self._attach_tags_to_media_items(sliced)
         return self._attach_stats_to_media_items(sliced), total
 
     def list_imported_hitomi_ids(self, candidates: list[tuple[int, str]]) -> set[int]:
         if not candidates:
             return set()
         return imported_gallery_ids(candidates, self._db.list_media_names())
+
+    def _list_pdfs(self, criteria: dict[str, Any]) -> list[ListedPdf]:
+        rows = self._db.list_matching_media_with_stats(**criteria)
+        now_iso = _utcnow_iso()
+        now = _epoch_us(now_iso)
+        # Listing a PDF for the first time dates it, as the plain search does.
+        self._db.ensure_media_stats(
+            [row["media_id"] for row in rows if row["added_at"] is None], added_at=now_iso
+        )
+        reading = {
+            row["media_id"]: row
+            for row in self._db.list_reading_progress(limit=RECENT_ACTIVITY_LIMIT)
+        }
+        pdfs: list[ListedPdf] = []
+        for row in rows:
+            modified = _epoch_us(row["modified_at"])
+            added = now if row["added_at"] is None else _epoch_us(row["added_at"])
+            has_stats = added is not None
+            if added is None:
+                added = modified if modified is not None else now
+            progress = reading.get(row["media_id"])
+            read = None
+            if progress is not None:
+                read = _epoch_us(progress["last_read_at"]) or _epoch_us(progress["updated_at"]) or now
+            pdfs.append(
+                ListedPdf(
+                    media_id=row["media_id"],
+                    display_name=row["display_name"],
+                    modified_ms=(modified or 0) // 1000,
+                    added=added,
+                    stats_viewed=_epoch_us(row["last_viewed_at"]) if has_stats else None,
+                    stats_count=(row["view_count"] or 0) if has_stats else 0,
+                    read=read,
+                    bookmarked=progress is not None and bool(progress["is_bookmarked"]),
+                )
+            )
+        return pdfs
+
+    def _series_names(self, pdfs: list[ListedPdf]) -> list[str]:
+        media_ids = [pdf.media_id for pdf in pdfs[:SERIES_SOURCE_LIMIT]]
+        tags = self._db.list_tag_links_for_media_ids(media_ids)
+        names = (
+            tag["name"].strip()
+            for media_id in media_ids
+            for tag in tags.get(media_id, [])
+            if tag["category"] == "series"
+        )
+        return list(dict.fromkeys(name for name in names if name))
+
+    def _media_ids_with_tag(self, category: str, name: str) -> set[str]:
+        wanted = name.strip().lower()
+        return {
+            media_id
+            for tag in self._db.list_tag_master()
+            if tag["category"] == category and tag["name"].strip().lower() == wanted
+            for media_id in self._db.list_media_ids_for_tag(tag["tag_id"])
+        }
+
+    def _media_items(self, media_ids: list[str]) -> list[dict[str, Any]]:
+        rows = self._db.list_media_records_by_ids(media_ids)
+        return self._attach_stats_to_media_items([self._row_to_media_dict(row) for row in rows])
+
+    def _attach_tags_to_media_items(self, items: list[dict[str, Any]]) -> None:
+        tags_by_media_id = self._db.list_tag_links_for_media_ids(
+            [item["mediaId"] for item in items]
+        )
+        for item in items:
+            item["tags"] = [
+                {"tagId": tag["tag_id"], "name": tag["name"], "category": tag["category"]}
+                for tag in tags_by_media_id.get(item["mediaId"], [])
+            ]
+
+    def list_library_pdfs(
+        self,
+        query: SearchQuery,
+        *,
+        untagged: bool = False,
+        sort: SortMode = "newest",
+        my_list: MyList | None = None,
+        rating: int | None = None,
+        tags: list[tuple[str, str]] | None = None,
+        selected_ids: list[str] | None = None,
+        include_series: bool = False,
+    ) -> dict[str, Any]:
+        """Return one page of the Web viewer's PDF list.
+
+        An offset past the end returns the last page. "selected" holds those of
+        selected_ids that are anywhere in the list, not only on this page.
+        """
+        folder_prefix = _normalize_path(query.folder_raw) if query.folder_raw else None
+        if untagged:
+            criteria = {"folder_prefix": folder_prefix, "kinds": ["pdf"], "untagged": True}
+        else:
+            criteria = self._search_criteria(query, folder_prefix)
+        pdfs = self._list_pdfs(criteria) if criteria is not None else []
+        if my_list is not None:
+            pdfs = filter_my_list(
+                pdfs,
+                my_list,
+                favorites=set(self._db.list_favorite_media_ids()),
+                ratings=self._db.list_media_ratings(),
+                rating=rating,
+            )
+        for category, name in tags or []:
+            tagged = self._media_ids_with_tag(category, name)
+            pdfs = [pdf for pdf in pdfs if pdf.media_id in tagged]
+        pdfs.sort(key=SORT_KEYS[sort])
+
+        total = len(pdfs)
+        offset = query.offset
+        if offset >= total:
+            offset = max(0, total - 1) // query.limit * query.limit
+        items = self._media_items([pdf.media_id for pdf in pdfs[offset : offset + query.limit]])
+        self._attach_tags_to_media_items(items)
+        selected = set(selected_ids or [])
+        return {
+            "items": items,
+            "total": total,
+            "offset": offset,
+            "selected": self._media_items(
+                [pdf.media_id for pdf in pdfs if pdf.media_id in selected] if selected else []
+            ),
+            "seriesNames": self._series_names(pdfs) if include_series else [],
+        }
+
+    def get_library_home(self, folder_raw: str) -> dict[str, Any]:
+        """Return what the Web viewer's home needs without the whole library."""
+        pdfs = self._list_pdfs(
+            {"folder_prefix": _normalize_path(folder_raw), "kinds": ["pdf"]}
+        )
+        listed = {*self._db.list_favorite_media_ids(), *self._db.list_media_ratings()}
+        recent_cutoff = _epoch_us(_utcnow_iso()) - 7 * 24 * 60 * 60 * 1_000_000
+        return {
+            "items": self._media_items(
+                [pdf.media_id for pdf in home_shelf_members(pdfs, listed)]
+            ),
+            "total": len(pdfs),
+            "unreadCount": sum(pdf.is_unread for pdf in pdfs),
+            "recentCount": sum(pdf.added > recent_cutoff for pdf in pdfs),
+            "seriesNames": self._series_names(
+                heapq.nsmallest(SERIES_SOURCE_LIMIT, pdfs, key=lambda pdf: pdf.order)
+            ),
+        }
 
     def list_untagged(
         self,
@@ -1610,11 +1774,12 @@ class MetadataStore:
 
         return os.path.join(library_root, "\u4e0d\u660e")
 
-    def _search_filtered_records(
+    def _search_criteria(
         self,
         query: SearchQuery,
         folder_prefix: str | None,
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> dict[str, Any] | None:
+        """Translate a query for the store, or return None if nothing can match."""
         def normalized(values: list[str]) -> list[str]:
             return [name for name in map(_normalize_name, values) if name]
 
@@ -1633,14 +1798,14 @@ class MetadataStore:
                 continue
             names = tag_names(category, needle)
             if not names:
-                return [], 0
+                return None
             tag_filters.append((category, names, query.partial))
 
         media_type = None
         if query.media_type:
             names = tag_names("mediaType", query.media_type)
             if not names:
-                return [], 0
+                return None
             media_type = (_normalize_name(query.media_type), names, query.partial)
 
         any_text = None
@@ -1649,19 +1814,17 @@ class MetadataStore:
                 self._tag_aliases.equivalent_names_across_categories(query.q, partial=True)
             )
             if not any_text:
-                return [], 0
+                return None
 
-        return self._db.search_media_records(
-            folder_prefix=folder_prefix,
-            kinds=[query.kind] if query.kind else ["image", "pdf"],
-            tag_filters=tag_filters,
-            media_type=media_type,
-            name=_normalize_name(query.name) if query.name else None,
-            name_partial=query.partial,
-            any_text=any_text,
-            limit=query.limit,
-            offset=query.offset,
-        )
+        return {
+            "folder_prefix": folder_prefix,
+            "kinds": [query.kind] if query.kind else ["image", "pdf"],
+            "tag_filters": tag_filters,
+            "media_type": media_type,
+            "name": _normalize_name(query.name) if query.name else None,
+            "name_partial": query.partial,
+            "any_text": any_text,
+        }
 
     def _row_to_media_dict(self, row: dict[str, Any]) -> dict[str, Any]:
         return {
