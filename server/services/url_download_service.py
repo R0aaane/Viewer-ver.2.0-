@@ -342,6 +342,11 @@ class UrlDownloadService:
         ]
         results: list[UrlDownloadResult] = []
         for index, batch in enumerate(batches):
+            position = {"batch": index + 1, "batch_count": len(batches)}
+
+            def on_batch_event(event: dict[str, object], position=position):
+                return on_event({**event, **position})
+
             if on_event is not None:
                 event = {
                     "type": "progress",
@@ -351,6 +356,8 @@ class UrlDownloadService:
                     "failed": sum(result.failed_count for result in results),
                     "skipped": sum(result.skipped_count for result in results),
                     "status": f"URL batch {index + 1}/{len(batches)}",
+                    "unit": "batch",
+                    **position,
                 }
                 maybe_awaitable = on_event(event)
                 if inspect.isawaitable(maybe_awaitable):
@@ -360,7 +367,7 @@ class UrlDownloadService:
                     source_url="\n".join(batch),
                     destination_folder=destination_folder,
                     options=options,
-                    on_event=on_event,
+                    on_event=on_batch_event if on_event is not None else None,
                 )
             )
         return results

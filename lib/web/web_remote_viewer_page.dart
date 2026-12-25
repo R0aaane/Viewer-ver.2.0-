@@ -36,6 +36,7 @@ import 'web_performance_policy.dart';
 import 'web_deferred_prefetch.dart';
 import 'web_top_entries.dart';
 import 'web_url_import_sheet.dart';
+import 'web_url_import_tracker.dart';
 
 final _webPerformance = WebPerformancePolicy.fromUserAgent(
   html.window.navigator.userAgent,
@@ -477,6 +478,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   int _hitomiSearchLoadVersion = 0;
   bool _hitomiSearching = false;
   bool _hitomiImporting = false;
+  UrlImportTracker<WebRemoteUrlImportResult>? _urlImportTracker;
+  final ValueNotifier<UrlImportStatus<WebRemoteUrlImportResult>?>
+  _urlImportProgress = ValueNotifier(null);
   final Map<int, WebHitomiSearchResult> _hitomiSelectedResults = {};
   Set<int> _hitomiImportedIds = {};
   bool _bulkSelectionMode = false;
@@ -615,6 +619,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   @override
   void dispose() {
     _remoteRefreshTimer?.cancel();
+    _urlImportTracker?.stop();
+    _urlImportProgress.dispose();
     _apiController.dispose();
     _tokenController.dispose();
     _searchController.dispose();
@@ -751,8 +757,9 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       return;
     }
 
+    if (!mounted) return;
+    _stopUrlImportTracking();
     if (apiBaseUrl.isEmpty) {
-      if (!mounted) return;
       setState(() {
         _client = null;
         _readingProgressService = null;
@@ -838,6 +845,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       if (selectedFolder != null) {
         unawaited(_refreshHomeEntries(force: true));
       }
+      unawaited(_resumeUrlImport(client));
       if (!mounted || !showSuccessMessage) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Web 閲覧に接続しました: ${_settings.clientApiBaseUrl}')),
@@ -2034,28 +2042,170 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     if (targets.isEmpty || folderRaw == null || folderRaw.isEmpty) return;
     setState(() => _hitomiImporting = true);
     try {
-      final importResult = await _runRemoteAction<WebRemoteUrlImportResult>(
+      final importResult = await _startUrlImport(
         workingStatus: 'Hitomi を取り込み中（${targets.length} 件）...',
-        action: (client) => client.downloadUrl(
+        isHitomi: true,
+        submit: (client, requestId) => client.downloadUrl(
+          requestId: requestId,
           folderRaw: folderRaw,
           sourceUrl: targets.map((result) => result.galleryUrl).join('\n'),
           options: const UrlImportOptions(convertHitomiToPdf: true),
         ),
       );
-      if (!mounted) return;
-      // Reconcile actual files even after partial failures or a timeout.
-      _client?.clearCaches();
-      await _refreshHitomiImportedResults(_hitomiSearchLoadVersion);
-      await _refreshHomeEntries(force: true);
-      await _loadEntries();
-      if (!mounted || importResult == null) return;
-      final message = '取り込み完了: 追加 ${importResult.importedCount} 件 / '
-          'スキップ ${importResult.skippedCount} 件 / 失敗 ${importResult.failedCount} 件';
-      setState(() => _statusMessage = message);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      await _finishHitomiImport(importResult);
     } finally {
       if (mounted) setState(() => _hitomiImporting = false);
     }
+  }
+
+  Future<void> _finishHitomiImport(WebRemoteUrlImportResult? importResult) async {
+    if (!mounted) return;
+    // Reconcile actual files even after partial failures or a timeout.
+    _client?.clearCaches();
+    await _refreshHitomiImportedResults(_hitomiSearchLoadVersion);
+    await _refreshHomeEntries(force: true);
+    await _loadEntries();
+    if (!mounted || importResult == null) return;
+    final message = '取り込み完了: 追加 ${importResult.importedCount} 件 / '
+        'スキップ ${importResult.skippedCount} 件 / 失敗 ${importResult.failedCount} 件';
+    setState(() => _statusMessage = message);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<WebRemoteUrlImportResult?> _startUrlImport({
+    required String workingStatus,
+    required bool isHitomi,
+    required Future<WebRemoteUrlImportResult> Function(
+      WebRemoteApiClient client,
+      String requestId,
+    ) submit,
+  }) async {
+    final client = _client;
+    if (client == null) return null;
+    final pending = PendingUrlImport.create(client.baseUrl, isHitomi: isHitomi);
+    return _followUrlImport(
+      client,
+      pending,
+      workingStatus: workingStatus,
+      submit: () async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(PendingUrlImport.storageKey, pending.encode());
+        } catch (_) {
+          // The import still works; only reopening the page cannot find it.
+        }
+        return submit(client, pending.requestId);
+      },
+    );
+  }
+
+  /// Picks up an import that was running when the page was closed.
+  Future<void> _resumeUrlImport(WebRemoteApiClient client) async {
+    PendingUrlImport? pending;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      pending = PendingUrlImport.decode(
+        prefs.getString(PendingUrlImport.storageKey),
+        client.baseUrl,
+      );
+    } catch (_) {}
+    if (pending == null || !mounted || client != _client) return;
+    final result = await _followUrlImport(
+      client,
+      pending,
+      workingStatus: '前回の取り込みを確認中...',
+    );
+    if (result == null || !mounted || client != _client) return;
+    if (pending.isHitomi) {
+      await _finishHitomiImport(result);
+    } else {
+      await _finishUrlImport(result);
+    }
+  }
+
+  Future<WebRemoteUrlImportResult?> _followUrlImport(
+    WebRemoteApiClient client,
+    PendingUrlImport pending, {
+    required String workingStatus,
+    Future<WebRemoteUrlImportResult> Function()? submit,
+  }) async {
+    if (_actionBusy) return null;
+    final tracker = UrlImportTracker<WebRemoteUrlImportResult>(
+      fetchStatus: () => client.fetchUrlImportStatus(pending.requestId),
+      isHostAnswer: (error) =>
+          error is WebRemoteException &&
+          error.statusCode != null &&
+          !const {408, 429, 502, 503, 504}.contains(error.statusCode),
+      onProgress: (status) => _urlImportProgress.value = status,
+    );
+    setState(() {
+      _urlImportTracker = tracker;
+      _urlImportProgress.value = null;
+      _actionBusy = true;
+      _errorMessage = null;
+      _statusMessage = workingStatus;
+    });
+    final outcome = await tracker.run(submission: submit?.call());
+    // Another connection may have taken over in the meantime.
+    if (!mounted || !identical(tracker, _urlImportTracker)) return null;
+    setState(_stopUrlImportTracking);
+    if (outcome case UrlImportUnverified(hostForgotIt: false)) {
+      // Keep the record: the host may still answer after the page is reopened.
+    } else {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        // Another tab may have started its own import since.
+        await prefs.reload();
+        if (prefs.getString(PendingUrlImport.storageKey) == pending.encode()) {
+          await prefs.remove(PendingUrlImport.storageKey);
+        }
+      } catch (_) {}
+      if (!mounted) return null;
+    }
+    final String message;
+    switch (outcome) {
+      case null:
+        return null;
+      case UrlImportFinished(:final result):
+        client.clearCaches();
+        return result;
+      case UrlImportFailed(:final error):
+        message = error.toString();
+      case UrlImportUnverified(hostForgotIt: true):
+        message = '取り込みの結果を確認できません。ホストが再起動した可能性があります。一覧で取り込み結果を確認してください';
+      case UrlImportUnverified():
+        message = '取り込みの結果を確認できません。ホストに接続できるようになったら、ページを開き直してください';
+    }
+    setState(() => _errorMessage = message);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+    return null;
+  }
+
+  void _stopUrlImportTracking() {
+    if (_urlImportTracker == null) return;
+    _urlImportTracker!.stop();
+    _urlImportTracker = null;
+    _actionBusy = false;
+  }
+
+  Widget _buildUrlImportProgress() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ValueListenableBuilder(
+        valueListenable: _urlImportProgress,
+        builder: (context, status, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(status?.progressText ?? _statusMessage ?? '取り込み中'),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(value: status?.fraction),
+          ],
+        ),
+      ),
+    );
   }
 
   void _setHitomiOrderingQuery(String query) {
@@ -2291,21 +2441,24 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       return;
     }
 
-    final result = await _runRemoteAction<WebRemoteUrlImportResult>(
+    final result = await _startUrlImport(
       workingStatus: 'URL 取り込みを実行中...',
-      action: (client) {
-        return client.downloadUrl(
-          folderRaw: folderRaw,
-          sourceUrl: request.sourceUrl,
-          options: request.options,
-          importMetadata: request.importMetadata,
-        );
-      },
+      isHitomi: false,
+      submit: (client, requestId) => client.downloadUrl(
+        requestId: requestId,
+        folderRaw: folderRaw,
+        sourceUrl: request.sourceUrl,
+        options: request.options,
+        importMetadata: request.importMetadata,
+      ),
     );
     if (result == null || !mounted) {
       return;
     }
+    await _finishUrlImport(result);
+  }
 
+  Future<void> _finishUrlImport(WebRemoteUrlImportResult result) async {
     await _refreshHomeEntries(force: true);
     await _loadEntries();
     if (!mounted) {
@@ -2918,7 +3071,14 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                     child: RepaintBoundary(
                       child: Padding(
                         padding: contentPadding,
-                        child: mainContent,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (_urlImportTracker != null)
+                              _buildUrlImportProgress(),
+                            Flexible(child: mainContent),
+                          ],
+                        ),
                       ),
                     ),
                   ),

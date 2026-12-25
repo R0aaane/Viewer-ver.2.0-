@@ -49,6 +49,10 @@ router = APIRouter(tags=["actions"], dependencies=[Depends(require_bearer_token)
 logger = logging.getLogger(__name__)
 
 
+# Finished imports stay available so a reopened page can still read the result.
+_MAX_FINISHED_URL_DOWNLOADS = 200
+
+
 def _url_download_status_store(request: Request) -> dict[str, dict[str, object]]:
     store = getattr(request.app.state, "url_download_statuses", None)
     if not isinstance(store, dict):
@@ -68,8 +72,15 @@ def _set_url_download_status(
     failed: int = 0,
     skipped: int = 0,
     current_file: str | None = None,
+    state: str = "running",
+    unit: str = "file",
+    batch: int = 0,
+    batch_count: int = 0,
+    error: str | None = None,
+    result: DownloadUrlResponse | None = None,
 ) -> None:
     store = _url_download_status_store(request)
+    store.pop(request_id, None)
     store[request_id] = {
         "requestId": request_id,
         "status": status,
@@ -80,7 +91,17 @@ def _set_url_download_status(
         "skipped": max(0, int(skipped or 0)),
         "currentFile": current_file,
         "updatedAt": time.time(),
+        "state": state,
+        "unit": unit,
+        "batch": batch,
+        "batchCount": batch_count,
+        "error": error,
+        "result": result,
     }
+    if state != "running":
+        finished = [key for key, value in store.items() if value.get("state") != "running"]
+        for key in finished[:-_MAX_FINISHED_URL_DOWNLOADS]:
+            del store[key]
 
 
 def _as_status_int(value: object, default: int = 0) -> int:
@@ -720,6 +741,12 @@ def download_url_status(
         failed=_as_status_int(raw.get("failed")),
         skipped=_as_status_int(raw.get("skipped")),
         currentFile=raw.get("currentFile") if isinstance(raw.get("currentFile"), str) else None,
+        state=raw.get("state") or "running",
+        unit=raw.get("unit") or "file",
+        batch=_as_status_int(raw.get("batch")),
+        batchCount=_as_status_int(raw.get("batchCount")),
+        error=raw.get("error"),
+        result=raw.get("result"),
     )
 
 
@@ -737,6 +764,26 @@ async def download_url(
         request_id,
         status="ホストがURLダウンロードを受信しました",
     )
+    try:
+        return await _run_url_download(request, payload, request_id)
+    except BaseException as error:
+        # Every exit has to end the record, or a client would wait on it forever.
+        message = str(getattr(error, "detail", None) or error) or type(error).__name__
+        _set_url_download_status(
+            request,
+            request_id,
+            status=f"失敗: {message}",
+            state="failed",
+            error=message,
+        )
+        raise
+
+
+async def _run_url_download(
+    request: Request,
+    payload: DownloadUrlRequest,
+    request_id: str,
+) -> DownloadUrlResponse:
     source_url = payload.url.strip() or "\n".join(entry.strip() for entry in payload.urls if entry.strip())
     options = UrlDownloadOptions(
         cookie_file_path=payload.cookieFilePath,
@@ -781,6 +828,9 @@ async def download_url(
                 failed=_as_status_int(event.get("failed")),
                 skipped=_as_status_int(event.get("skipped")),
                 current_file=event.get("current_file") if isinstance(event.get("current_file"), str) else None,
+                unit="batch" if event.get("unit") == "batch" else "file",
+                batch=_as_status_int(event.get("batch")),
+                batch_count=_as_status_int(event.get("batch_count")),
             )
 
         download_result = await request.app.state.url_download_service.download_url(
@@ -808,7 +858,6 @@ async def download_url(
                 prefer_gif_collections=True,
             )
     except UrlDownloadError as error:
-        _set_url_download_status(request, request_id, status=f"失敗: {error}")
         raise bad_request(str(error)) from error
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)
@@ -889,6 +938,16 @@ async def download_url(
             organized_count = len(organized)
             rescanned_count = index_service.scan_folder(folder_path)
 
+    response = DownloadUrlResponse(
+        importedCount=download_result.imported_count,
+        skippedCount=download_result.skipped_count,
+        failedCount=download_result.failed_count,
+        taggedCount=tagged_count,
+        organizedCount=organized_count,
+        rescannedCount=rescanned_count,
+        logLines=download_result.log_lines[-20:],
+        targetCollection=payload.targetCollection,
+    )
     _set_url_download_status(
         request,
         request_id,
@@ -899,17 +958,10 @@ async def download_url(
         failed=download_result.failed_count,
         skipped=download_result.skipped_count,
         current_file=download_result.current_file,
+        state="completed",
+        result=response,
     )
-    return DownloadUrlResponse(
-        importedCount=download_result.imported_count,
-        skippedCount=download_result.skipped_count,
-        failedCount=download_result.failed_count,
-        taggedCount=tagged_count,
-        organizedCount=organized_count,
-        rescannedCount=rescanned_count,
-        logLines=download_result.log_lines[-20:],
-        targetCollection=payload.targetCollection,
-    )
+    return response
 
 
 @router.post("/rename", response_model=MessageResponse)

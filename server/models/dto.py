@@ -301,6 +301,13 @@ class DownloadUrlStatusResponse(BaseModel):
     failed: int = 0
     skipped: int = 0
     currentFile: str | None = None
+    state: Literal["running", "completed", "failed", "unknown"] = "unknown"
+    # What total and completed count. Launcher batches restart the file counts.
+    unit: Literal["file", "batch"] = "file"
+    batch: int = 0
+    batchCount: int = 0
+    error: str | None = None
+    result: DownloadUrlResponse | None = None
 
 
 class RenameSideDto(BaseModel):

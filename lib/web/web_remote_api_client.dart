@@ -18,6 +18,7 @@ import '../models/pdf_page_edit.dart';
 import '../services/pdf_range_bookmark_store.dart';
 import 'pdfjs_safety.dart';
 import 'pdfjs_runtime_config.dart';
+import 'web_url_import_tracker.dart';
 
 const String _pdfJsScriptId = 'pdfjs-runtime-loader';
 
@@ -1117,6 +1118,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
   }
 
   Future<WebRemoteUrlImportResult> downloadUrl({
+    required String requestId,
     required String folderRaw,
     required String sourceUrl,
     UrlImportOptions? options,
@@ -1134,6 +1136,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
         effectiveOptions.normalizedFavoriteUserServices;
 
     final json = await _postJson('/download-url', <String, dynamic>{
+      'requestId': requestId,
       'folderRaw': folderRaw,
       'url': sourceUrl,
       'urls': sourceUrls,
@@ -1169,7 +1172,12 @@ class WebRemoteApiClient implements PdfPageEditorClient {
       throw const WebRemoteException('URL 取り込み結果の形式が不正です');
     }
 
-    final result = WebRemoteUrlImportResult(
+    clearCaches();
+    return _parseUrlImportResult(json);
+  }
+
+  WebRemoteUrlImportResult _parseUrlImportResult(Map<String, dynamic> json) {
+    return WebRemoteUrlImportResult(
       importedCount: _asInt(json['importedCount']) ?? 0,
       skippedCount: _asInt(json['skippedCount']) ?? 0,
       failedCount: _asInt(json['failedCount']) ?? 0,
@@ -1179,8 +1187,34 @@ class WebRemoteApiClient implements PdfPageEditorClient {
       logLines: _asStringList(json['logLines']),
       targetCollection: json['targetCollection']?.toString(),
     );
-    clearCaches();
-    return result;
+  }
+
+  Future<UrlImportStatus<WebRemoteUrlImportResult>> fetchUrlImportStatus(
+    String requestId,
+  ) async {
+    final json = await _getJson(
+      '/download-url/status',
+      queryParameters: <String, String>{'requestId': requestId},
+    );
+    if (json is! Map<String, dynamic>) {
+      throw const WebRemoteException('取り込み状況の形式が不正です');
+    }
+    final result = json['result'];
+    return UrlImportStatus<WebRemoteUrlImportResult>(
+      state:
+          UrlImportState.values.asNameMap()[json['state']] ??
+          UrlImportState.unknown,
+      label: json['status']?.toString() ?? '',
+      total: _asInt(json['total']) ?? 0,
+      completed: _asInt(json['completed']) ?? 0,
+      countsFiles: json['unit'] != 'batch',
+      batch: _asInt(json['batch']) ?? 0,
+      batchCount: _asInt(json['batchCount']) ?? 0,
+      error: json['error']?.toString(),
+      result: result is Map<String, dynamic>
+          ? _parseUrlImportResult(result)
+          : null,
+    );
   }
 
   Future<({List<WebHitomiSearchResult> items, int total})> searchHitomiGalleryPage({
