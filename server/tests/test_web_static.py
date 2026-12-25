@@ -78,6 +78,27 @@ def test_web_bundle_supports_gzip_and_conditional_requests(tmp_path):
     assert ranged.text == source[:10]
 
 
+def test_bundled_fonts_are_compressed_and_revalidated(tmp_path):
+    _write_build(tmp_path)
+    fonts = tmp_path / "assets" / "assets" / "fonts"
+    fonts.mkdir(parents=True)
+    source = b"\x00\x01\x00\x00" + b"glyph" * 1000
+    (fonts / "NotoSansJP-Regular.ttf").write_bytes(source)
+    app = FastAPI()
+    mount_web_build(app, tmp_path)
+    client = TestClient(app)
+    url = "/assets/assets/fonts/NotoSansJP-Regular.ttf"
+
+    first = client.get(url, headers={"Accept-Encoding": "gzip"})
+    assert first.headers["content-encoding"] == "gzip"
+    assert first.headers["cache-control"] == "private, no-cache"
+    assert first.content == source
+    cached = client.get(
+        url, headers={"Accept-Encoding": "gzip", "If-None-Match": first.headers["etag"]}
+    )
+    assert cached.status_code == 304
+
+
 def test_mount_web_build_falls_back_for_spa_routes(tmp_path):
     _write_build(tmp_path)
     app = FastAPI()

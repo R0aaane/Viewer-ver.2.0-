@@ -29,8 +29,10 @@ Future<void> bootstrapApp() async {
   configureGlobalErrorHandling();
 
   // Fetch/register fonts alongside preferences, before the first app frame.
+  // A failed download falls back at once. A slow one is worth waiting for: the
+  // fallback fetches many more fonts and lays the text out again for each.
   final fontsReady = loadWebJapaneseFonts()
-      .timeout(const Duration(seconds: 4))
+      .timeout(const Duration(seconds: 60))
       .then(
         (_) => true,
         onError: (Object error, StackTrace stack) {

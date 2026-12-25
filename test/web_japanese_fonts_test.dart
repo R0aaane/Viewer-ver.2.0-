@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,6 +66,14 @@ void main() {
       );
     },
   );
+
+  test('bundled fonts are uncompressed TTF and preloaded by index.html', () {
+    final index = File('web/index.html').readAsStringSync();
+    for (final asset in webJapaneseFontAssets) {
+      expect(File(asset).readAsBytesSync().take(4), [0, 1, 0, 0]);
+      expect(index, contains('href="assets/$asset"'));
+    }
+  });
 
   test('Web Japanese family applies to body, controls and app bar', () {
     final theme = buildAppTheme(fontFamily: webJapaneseFontFamily);

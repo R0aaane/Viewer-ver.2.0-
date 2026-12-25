@@ -48,6 +48,7 @@ NO_CACHE_WEB_FILES: frozenset[str] = frozenset(
 )
 
 NO_CACHE_HEADER_VALUE = "no-cache"
+GZIP_SUFFIXES = (".js", ".ttf")
 
 
 class SpaStaticFiles(StaticFiles):
@@ -74,7 +75,7 @@ class SpaStaticFiles(StaticFiles):
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        if path.endswith(".js") and "range" not in Headers(scope=scope):
+        if path.endswith(GZIP_SUFFIXES) and "range" not in Headers(scope=scope):
             await self._gzip(scope, receive, send)
         else:
             await super().__call__(scope, receive, send)
@@ -103,9 +104,9 @@ class SpaStaticFiles(StaticFiles):
         served_name = self._path_name(served_path)
         if raw_path in {"", "/"} or served_name in NO_CACHE_WEB_FILES:
             response.headers["Cache-Control"] = NO_CACHE_HEADER_VALUE
-        elif raw_path.startswith("/assets/assets/fonts/") and raw_path.endswith(".woff2"):
+        elif raw_path.startswith("/assets/assets/fonts/") and raw_path.endswith(".ttf"):
             response.headers["Cache-Control"] = "private, no-cache"
-        if served_name.endswith(".js"):
+        if served_name.endswith(GZIP_SUFFIXES):
             if response.status_code in {206, 304}:
                 response.headers["Vary"] = "Accept-Encoding"
             if response.status_code != 206 and "etag" in response.headers:

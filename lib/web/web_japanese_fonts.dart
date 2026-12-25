@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 
 const webJapaneseFontFamily = 'PdfViewerJapanese';
 const webJapaneseFontAssets = [
-  'assets/fonts/NotoSansJP-Regular.woff2',
-  'assets/fonts/NotoSansJP-Bold.woff2',
+  'assets/fonts/NotoSansJP-Regular.ttf',
+  'assets/fonts/NotoSansJP-Bold.ttf',
 ];
 
 /// Load both styles before showing Japanese text, rather than on each new glyph.
-/// WOFF2 is used only by the Web bootstrap; desktop keeps its existing fonts.
+/// These are plain TTF on purpose: CanvasKit re-reads every registered font each
+/// time one is added, and decompressing WOFF2 again froze phones for seconds.
+/// Used only by the Web bootstrap; desktop keeps its existing fonts.
 Future<void> loadWebJapaneseFonts({
   AssetBundle? bundle,
   FontLoader? loader,

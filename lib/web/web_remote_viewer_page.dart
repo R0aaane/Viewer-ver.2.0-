@@ -32,6 +32,7 @@ import 'web_remote_reading_progress_repository.dart';
 import 'web_reader_keyboard_shortcuts.dart';
 import 'web_pdf_page_editor.dart';
 import 'web_gamepad_poller.dart';
+import 'web_japanese_fonts.dart';
 import 'web_performance_policy.dart';
 import 'web_deferred_prefetch.dart';
 import 'web_top_entries.dart';
@@ -8958,8 +8959,12 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
           dropdownColor: Theme.of(context).colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(14),
           iconEnabledColor: Colors.white70,
+          // This style replaces the theme's, so name the bundled font here;
+          // otherwise '評価' downloads a fallback font and stalls the reader.
           style: const TextStyle(
             color: Colors.white,
+            fontFamily: 'Roboto', // The font the digits already used.
+            fontFamilyFallback: [webJapaneseFontFamily],
             fontWeight: FontWeight.w700,
           ),
           selectedItemBuilder: (context) =>
@@ -8976,6 +8981,11 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                       _isRatingPage(pageNumber)
                           ? '評価'
                           : '$pageNumber / ${widget.rangeBookmark != null ? totalPagesText : _totalPages}',
+                      // Roboto's line height: the bundled font is taller, and the
+                      // tallest entry would push the page number out of view.
+                      style: _isRatingPage(pageNumber)
+                          ? const TextStyle(height: 1.17)
+                          : null,
                     ),
                   ),
                 );

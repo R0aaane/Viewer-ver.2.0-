@@ -4,21 +4,21 @@
     "url": "https://raw.githubusercontent.com/google/fonts/66a36c8c94b1a5d992ee4e7f392fccfe4945767c/ofl/notosansjp/"
   },
   "sourceSha256": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
-  "conversion": "fonttools 4.67.0 instantiateVariableFont, wght=400/700; WOFF2; no glyph subset",
+  "conversion": "fonttools 4.67.0 instantiateVariableFont, wght=400/700; TTF (decompressed from the WOFF2 build, tables unchanged); no glyph subset",
   "files": [
     {
-      "file": "NotoSansJP-Regular.woff2",
+      "file": "NotoSansJP-Regular.ttf",
       "weight": 400,
-      "bytes": 2302708,
+      "bytes": 5766828,
       "glyphs": 16732,
-      "sha256": "61825160ddc660ec9830f42bccefd5bf47e5d317cb12aa129ac043ae523dfc85"
+      "sha256": "230ca0fc6fbc2d6f06ec7e15e6fccbb7eebc27e71876b61f94dce846b468770f"
     },
     {
-      "file": "NotoSansJP-Bold.woff2",
+      "file": "NotoSansJP-Bold.ttf",
       "weight": 700,
-      "bytes": 2352612,
+      "bytes": 5761624,
       "glyphs": 16732,
-      "sha256": "091da1ce8a3691fa699ce86618336072c1620bffe59153156291c76638fd3f64"
+      "sha256": "9ce8ac25bdf05b571f964200058b851c97003c70d5172167ee3b3e1ce5e7265e"
     }
   ]
 }
