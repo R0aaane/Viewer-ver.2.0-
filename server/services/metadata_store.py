@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from server.core.errors import bad_request, not_found
 from server.repositories.sqlite_store import SqliteStore
+from server.services.hitomi_import_match import imported_gallery_ids
 from server.services.tag_alias_service import TagAliasService
 
 
@@ -1152,6 +1153,11 @@ class MetadataStore:
                     for tag in tags_by_media_id.get(row["mediaId"], [])
                 ]
         return self._attach_stats_to_media_items(sliced), total
+
+    def list_imported_hitomi_ids(self, candidates: list[tuple[int, str]]) -> set[int]:
+        if not candidates:
+            return set()
+        return imported_gallery_ids(candidates, self._db.list_media_names())
 
     def list_untagged(
         self,

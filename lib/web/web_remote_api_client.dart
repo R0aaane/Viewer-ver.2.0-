@@ -1208,6 +1208,27 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     return (items: items, total: json['total'] as int);
   }
 
+  /// Returns the IDs of the given galleries that are already in the library.
+  Future<Set<int>> fetchImportedHitomiIds(
+    List<WebHitomiSearchResult> galleries,
+  ) async {
+    const batchSize = 500;
+    final imported = <int>{};
+    for (var start = 0; start < galleries.length; start += batchSize) {
+      final json = await _postJson('/hitomi/imported', <String, dynamic>{
+        'items': [
+          for (final gallery in galleries.skip(start).take(batchSize))
+            {'galleryId': gallery.galleryId, 'title': gallery.title},
+        ],
+      }, readOnly: true);
+      if (json is! Map<String, dynamic> || json['galleryIds'] is! List) {
+        throw const WebRemoteException('取り込み済み情報の形式が不正です');
+      }
+      imported.addAll((json['galleryIds'] as List).whereType<int>());
+    }
+    return imported;
+  }
+
   Future<Uint8List> fetchHitomiThumbnail(int galleryId) {
     return _getBytes('/hitomi/galleries/$galleryId/thumbnail');
   }
@@ -1715,11 +1736,14 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     return _decodeJsonResponse(raw);
   }
 
+  /// [readOnly] marks lookups that only use POST to send a body, so they are
+  /// retried after a transient failure like GET requests.
   Future<dynamic> _postJson(
     String path,
     Map<String, dynamic> body, {
     Map<String, String>? queryParameters,
     Duration? requestTimeout,
+    bool readOnly = false,
   }) async {
     final raw = await _requestText(
       'POST',
@@ -1727,6 +1751,7 @@ class WebRemoteApiClient implements PdfPageEditorClient {
       queryParameters: queryParameters,
       body: body,
       requestTimeout: requestTimeout,
+      readOnly: readOnly,
     );
     return _decodeJsonResponse(raw);
   }
@@ -1767,10 +1792,11 @@ class WebRemoteApiClient implements PdfPageEditorClient {
     Map<String, String>? queryParameters,
     Map<String, dynamic>? body,
     Duration? requestTimeout,
+    bool readOnly = false,
   }) async {
     final effectiveTimeout = requestTimeout ?? timeout;
     return _runGetWithRetry(
-      method,
+      readOnly ? 'GET' : method,
       () => _requestTextOnce(
         method,
         path,

@@ -222,6 +222,19 @@ class HitomiSearchResponse(BaseModel):
     offset: int
 
 
+class HitomiGalleryRef(BaseModel):
+    galleryId: int = Field(gt=0)
+    title: str = Field(default="", max_length=4096)
+
+
+class HitomiImportedRequest(BaseModel):
+    items: list[HitomiGalleryRef] = Field(max_length=500)
+
+
+class HitomiImportedResponse(BaseModel):
+    galleryIds: list[int]
+
+
 class RescanRequest(BaseModel):
     folderRaw: str | None = None
 

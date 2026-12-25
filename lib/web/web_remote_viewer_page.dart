@@ -27,7 +27,6 @@ import '../services/app_settings_service.dart';
 import '../services/item_name_service.dart';
 import '../services/pdf_range_bookmark_store.dart';
 import '../services/reading_progress_service.dart';
-import 'hitomi_import_match.dart';
 import 'web_remote_api_client.dart';
 import 'web_remote_reading_progress_repository.dart';
 import 'web_reader_keyboard_shortcuts.dart';
@@ -2003,28 +2002,13 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       for (final result in _hitomiSearchResults) result.galleryId: result,
     };
     if (candidates.isEmpty) return;
-    final ids = <int>{};
     try {
-      // Search all library entries, including images and later result pages.
-      for (var offset = 0;;) {
-        final entries = await client.search(
-          const WebSearchQuery(raw: ''), limit: 200, offset: offset,
-        );
-        if (!mounted || client != _client ||
-            loadVersion != _hitomiSearchLoadVersion) {
-          return;
-        }
-        for (final result in candidates.values) {
-          if (entries.any((entry) => !entry.isFolder && matchesImportedHitomi(
-            galleryId: result.galleryId, title: result.title,
-            displayName: entry.displayName,
-            path: entry.fullPath ?? entry.entryId,
-          ))) {
-            ids.add(result.galleryId);
-          }
-        }
-        if (entries.isEmpty) break;
-        offset += entries.length;
+      final ids = await client.fetchImportedHitomiIds(
+        candidates.values.toList(growable: false),
+      );
+      if (!mounted || client != _client ||
+          loadVersion != _hitomiSearchLoadVersion) {
+        return;
       }
       setState(() {
         _hitomiImportedIds

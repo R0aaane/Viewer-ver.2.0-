@@ -364,6 +364,17 @@ class SqliteStore:
             rows = cur.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
+    def list_media_names(self) -> list[tuple[str, str]]:
+        """Display name and full path of every image and PDF in the library."""
+        with self._cursor() as cur:
+            return [
+                (row[0], row[1])
+                for row in cur.execute(
+                    "SELECT display_name, full_path FROM media_records"
+                    " WHERE is_deleted = 0 AND kind IN ('image', 'pdf')"
+                )
+            ]
+
     def page_media_records_by_kind(
         self, *, kind: str, folder_prefix: str | None, limit: int, offset: int
     ) -> tuple[list[dict[str, Any]], int]:

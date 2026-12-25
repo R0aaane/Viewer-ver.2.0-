@@ -9,6 +9,8 @@ from fastapi.responses import Response
 from server.models.dto import (
     FolderChildrenResponse,
     FolderListResponse,
+    HitomiImportedRequest,
+    HitomiImportedResponse,
     HitomiSearchResponse,
     SearchResponse,
 )
@@ -115,6 +117,17 @@ async def search_hitomi(
     return HitomiSearchResponse(
         items=items, total=total, limit=safe_limit, offset=safe_offset
     )
+
+
+@router.post("/hitomi/imported", response_model=HitomiImportedResponse)
+def list_imported_hitomi(
+    request: Request,
+    payload: HitomiImportedRequest,
+) -> HitomiImportedResponse:
+    found = request.app.state.metadata_store.list_imported_hitomi_ids(
+        [(item.galleryId, item.title) for item in payload.items]
+    )
+    return HitomiImportedResponse(galleryIds=sorted(found))
 
 
 @router.get("/hitomi/galleries/{gallery_id}/thumbnail")
