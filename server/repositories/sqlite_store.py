@@ -7,6 +7,14 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
+def _normalize_name(name: str | None) -> str:
+    return (name or "").strip().casefold()
+
+
+def _placeholders(values: list[Any]) -> str:
+    return ",".join("?" for _ in values)
+
+
 class SqliteStore:
     def __init__(self, db_path: Path) -> None:
         self._db_path = Path(db_path)
@@ -15,6 +23,8 @@ class SqliteStore:
         self._atomic_depth = 0
         self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # SQLite's lower() only folds ASCII, so searches use Python's casefold.
+        self._conn.create_function("normalize_name", 1, _normalize_name, deterministic=True)
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.execute("PRAGMA foreign_keys=ON;")
 
@@ -374,6 +384,98 @@ class SqliteStore:
                 (*params, limit, offset),
             ).fetchall()
         return [dict(row) for row in rows], total
+
+    def search_media_records(
+        self,
+        *,
+        folder_prefix: str | None = None,
+        kinds: list[str],
+        tag_filters: list[tuple[str, list[str], bool]] | None = None,
+        media_type: tuple[str, list[str], bool] | None = None,
+        name: str | None = None,
+        name_partial: bool = False,
+        any_text: list[str] | None = None,
+        untagged: bool = False,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return one page of matching records and the total match count.
+
+        Names must already be normalized. Each tag filter is
+        (category, names, partial); every filter must match, by any of its names.
+        media_type is (kind, names, partial): the record is of that kind, or has a
+        mediaType tag with any of the names.
+        """
+        clauses = ["is_deleted = 0", f"kind IN ({_placeholders(kinds)})"]
+        params: list[Any] = [*kinds]
+
+        if folder_prefix:
+            clauses.append("(normalized_full_path = ? OR normalized_full_path LIKE ?)")
+            params.extend((folder_prefix, f"{folder_prefix}\\%"))
+
+        def contains_any(column: str, values: list[str]) -> str:
+            return "(" + " OR ".join(f"instr({column}, ?) > 0" for _ in values) + ")"
+
+        tagged_with = (
+            "media_id IN (SELECT links.media_id FROM media_tag_links AS links"
+            " JOIN tag_master AS tags ON tags.tag_id = links.tag_id WHERE "
+        )
+
+        def tag_clause(names: list[str], partial: bool) -> str:
+            if partial:
+                name_clause = contains_any("tags.normalized_name", names)
+            else:
+                name_clause = f"tags.normalized_name IN ({_placeholders(names)})"
+            return f"{tagged_with}tags.category = ? AND {name_clause})"
+
+        for category, names, partial in tag_filters or []:
+            clauses.append(tag_clause(names, partial))
+            params.extend((category, *names))
+
+        if media_type is not None:
+            kind, names, partial = media_type
+            clauses.append(f"(kind = ? OR {tag_clause(names, partial)})")
+            params.extend((kind, "mediaType", *names))
+
+        if name is not None:
+            clauses.append(
+                "instr(normalize_name(display_name), ?) > 0"
+                if name_partial
+                else "normalize_name(display_name) = ?"
+            )
+            params.append(name)
+
+        if any_text:
+            clauses.append(
+                f"({contains_any('normalize_name(display_name)', any_text)}"
+                f" OR {tagged_with}{contains_any('tags.normalized_name', any_text)}))"
+            )
+            params.extend((*any_text, *any_text))
+
+        if untagged:
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM media_tag_links AS links"
+                " WHERE links.media_id = media_records.media_id)"
+            )
+
+        with self._cursor() as cur:
+            matched_ids = [
+                row[0]
+                for row in cur.execute(
+                    f"SELECT media_id FROM media_records WHERE {' AND '.join(clauses)}"
+                    " ORDER BY folder_raw COLLATE NOCASE, display_name COLLATE NOCASE",
+                    params,
+                )
+            ]
+            page_ids = matched_ids[offset : offset + limit]
+            rows_by_id = {
+                row["media_id"]: dict(row)
+                for row in cur.execute(
+                    f"SELECT * FROM media_records WHERE media_id IN ({_placeholders(page_ids)})",
+                    page_ids,
+                )
+            }
+        return [rows_by_id[media_id] for media_id in page_ids], len(matched_ids)
 
     def ensure_media_stats(self, media_ids: list[str], *, added_at: str) -> None:
         unique_ids = list(

@@ -91,6 +91,29 @@ class MetadataStoreTagSyncTest(unittest.TestCase):
         items, total = self.store.search_media(SearchQuery(kind='pdf', name='a.pdf'))
         self.assertEqual((items[0]['mediaId'], total), (first, 1))
 
+    def test_filtered_search_and_untagged_page_through_matches(self) -> None:
+        tagged = self._insert_media('ÉCOLE 1.pdf', kind='pdf')
+        second = self._insert_media('école 2.pdf', kind='pdf')
+        self.store.add_tags_to_media(tagged, [
+            {'category': 'artist', 'name': '作家A'},
+            {'category': 'mediaType', 'name': 'image'},
+        ])
+
+        def ids(**query):
+            items, total = self.store.search_media(SearchQuery(**query))
+            return [item['mediaId'] for item in items], total
+
+        self.assertEqual(set(ids(q='École')[0]), {tagged, second})
+        self.assertEqual(ids(q='École', limit=1, offset=1)[1], 2)
+        self.assertEqual(ids(q='École', offset=2), ([], 2))
+        self.assertEqual(ids(q='作家', kind='pdf'), ([tagged], 1))
+        self.assertEqual(ids(artist='作家'), ([], 0))
+        self.assertEqual(ids(artist='作家', partial=True), ([tagged], 1))
+        self.assertEqual(ids(artist=' '), ([], 0))
+        self.assertEqual(ids(media_type='image')[1], 3)
+        items, total = self.store.list_untagged(limit=1, offset=2)
+        self.assertEqual((len(items), total), (1, 3))
+
     def test_host_pdf_range_bookmarks_are_shared_and_persistent(self) -> None:
         pdf_id = self._insert_media('sample.pdf', kind='pdf')
         original = self.library_dir / 'sample.pdf'

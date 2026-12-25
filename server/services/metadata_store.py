@@ -1139,28 +1139,13 @@ class MetadataStore:
             rows, total = self._db.page_media_records_by_kind(
                 kind=query.kind, folder_prefix=folder_prefix, limit=query.limit, offset=query.offset
             )
-            sliced = [self._row_to_media_dict(row) for row in rows]
-            tags_by_media_id = (
-                self._db.list_tag_links_for_media_ids([row["mediaId"] for row in sliced])
-                if query.include_tags
-                else {}
-            )
         else:
-            rows = self._db.list_media_records(folder_prefix=folder_prefix, include_deleted=False)
-            media = [
-                self._row_to_media_dict(row)
-                for row in rows
-                if row["kind"] in {"image", "pdf"} and (query.kind is None or row["kind"] == query.kind)
-            ]
-            tags_by_media_id = self._db.list_tag_links_for_media_ids([row["mediaId"] for row in media])
-            filtered = [
-                row
-                for row in media
-                if self._matches_search(row, tags_by_media_id.get(row["mediaId"], []), query)
-            ]
-            total = len(filtered)
-            sliced = filtered[query.offset : query.offset + query.limit]
+            rows, total = self._search_filtered_records(query, folder_prefix)
+        sliced = [self._row_to_media_dict(row) for row in rows]
         if query.include_tags:
+            tags_by_media_id = self._db.list_tag_links_for_media_ids(
+                [row["mediaId"] for row in sliced]
+            )
             for row in sliced:
                 row["tags"] = [
                     {"tagId": tag["tag_id"], "name": tag["name"], "category": tag["category"]}
@@ -1176,12 +1161,14 @@ class MetadataStore:
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
         folder_prefix = _normalize_path(folder_raw) if folder_raw else None
-        rows = self._db.list_media_records(folder_prefix=folder_prefix, include_deleted=False)
-        media = [self._row_to_media_dict(row) for row in rows if row["kind"] in {"image", "pdf"}]
-        tag_map = self._db.list_tag_links_for_media_ids([row["mediaId"] for row in media])
-        untagged = [row for row in media if not tag_map.get(row["mediaId"])]
-        total = len(untagged)
-        sliced = untagged[offset : offset + limit]
+        rows, total = self._db.search_media_records(
+            folder_prefix=folder_prefix,
+            kinds=["image", "pdf"],
+            untagged=True,
+            limit=limit,
+            offset=offset,
+        )
+        sliced = [self._row_to_media_dict(row) for row in rows]
         return self._attach_stats_to_media_items(sliced), total
 
     def list_folder_children(
@@ -1617,73 +1604,58 @@ class MetadataStore:
 
         return os.path.join(library_root, "\u4e0d\u660e")
 
-    def _matches_search(
+    def _search_filtered_records(
         self,
-        media: dict[str, Any],
-        tags: list[dict[str, Any]],
         query: SearchQuery,
-    ) -> bool:
-        def tag_matches(category: str, needle: str) -> bool:
-            needle_norms = [
-                _normalize_name(value)
-                for value in self._tag_aliases.equivalent_names(
-                    category,
-                    needle,
-                    partial=query.partial,
-                )
-            ]
-            needle_norms = [value for value in needle_norms if value]
-            if not needle_norms:
-                return False
-            for tag in tags:
-                if tag["category"] != category:
-                    continue
-                value = tag["normalized_name"]
-                if query.partial:
-                    if any(needle_norm in value for needle_norm in needle_norms):
-                        return True
-                elif value in needle_norms:
-                    return True
-            return False
+        folder_prefix: str | None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        def normalized(values: list[str]) -> list[str]:
+            return [name for name in map(_normalize_name, values) if name]
 
-        if query.artist and not tag_matches("artist", query.artist):
-            return False
-        if query.series and not tag_matches("series", query.series):
-            return False
-        if query.character and not tag_matches("character", query.character):
-            return False
+        def tag_names(category: str, needle: str) -> list[str]:
+            return normalized(
+                self._tag_aliases.equivalent_names(category, needle, partial=query.partial)
+            )
+
+        tag_filters: list[tuple[str, list[str], bool]] = []
+        for category, needle in (
+            ("artist", query.artist),
+            ("series", query.series),
+            ("character", query.character),
+        ):
+            if not needle:
+                continue
+            names = tag_names(category, needle)
+            if not names:
+                return [], 0
+            tag_filters.append((category, names, query.partial))
+
+        media_type = None
         if query.media_type:
-            media_type_norm = _normalize_name(query.media_type)
-            kind_norm = _normalize_name(str(media["kind"]))
-            if media_type_norm != kind_norm and not tag_matches("mediaType", query.media_type):
-                return False
+            names = tag_names("mediaType", query.media_type)
+            if not names:
+                return [], 0
+            media_type = (_normalize_name(query.media_type), names, query.partial)
 
-        name_norm = _normalize_name(media["displayName"])
-        if query.name:
-            target = _normalize_name(query.name)
-            if query.partial:
-                if target not in name_norm:
-                    return False
-            elif target != name_norm:
-                return False
-
+        any_text = None
         if query.q:
-            q_norms = [
-                _normalize_name(value)
-                for value in self._tag_aliases.equivalent_names_across_categories(
-                    query.q,
-                    partial=True,
-                )
-            ]
-            q_norms = [value for value in q_norms if value]
-            if not any(q_norm in name_norm for q_norm in q_norms):
-                if not any(
-                    any(q_norm in tag["normalized_name"] for q_norm in q_norms)
-                    for tag in tags
-                ):
-                    return False
+            any_text = normalized(
+                self._tag_aliases.equivalent_names_across_categories(query.q, partial=True)
+            )
+            if not any_text:
+                return [], 0
 
-        return True
+        return self._db.search_media_records(
+            folder_prefix=folder_prefix,
+            kinds=[query.kind] if query.kind else ["image", "pdf"],
+            tag_filters=tag_filters,
+            media_type=media_type,
+            name=_normalize_name(query.name) if query.name else None,
+            name_partial=query.partial,
+            any_text=any_text,
+            limit=query.limit,
+            offset=query.offset,
+        )
 
     def _row_to_media_dict(self, row: dict[str, Any]) -> dict[str, Any]:
         return {
