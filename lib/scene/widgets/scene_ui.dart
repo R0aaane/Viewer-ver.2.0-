@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+
 class GalleryFavoriteButton extends StatelessWidget {
   final bool isFavorite;
   final VoidCallback onPressed;
@@ -9,17 +11,17 @@ class GalleryFavoriteButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.black.withValues(alpha: 0.55),
-      borderRadius: BorderRadius.circular(999),
+      color: Scrim.bg,
+      borderRadius: BorderRadius.circular(Corner.full),
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Corner.full),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all((minTarget - IconSize.x20) / 2),
           child: Icon(
             isFavorite ? Icons.star : Icons.star_border,
-            size: 18,
-            color: Colors.white,
+            size: IconSize.x20,
+            color: Scrim.text,
           ),
         ),
       ),
@@ -35,8 +37,8 @@ abstract final class SceneSpace {
   static const double x4 = 16;
   static const double x6 = 24;
   static const double x8 = 32;
-  static const double sidebarWidth = 232;
-  static const double inspectorWidth = 304;
+  static const double sidebarWidth = Pane.sidebar;
+  static const double inspectorWidth = Pane.detail;
 }
 
 class SceneSectionHeader extends StatelessWidget {
@@ -68,18 +70,21 @@ class SceneSectionHeader extends StatelessWidget {
 
 class SceneSurfaceCard extends StatelessWidget {
   final Widget child;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
 
   const SceneSurfaceCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(SceneSpace.x3),
+    this.padding,
   });
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Padding(padding: padding, child: child),
+      child: Padding(
+        padding: padding ?? EdgeInsets.all(context.cardPadding),
+        child: child,
+      ),
     );
   }
 }
@@ -112,12 +117,8 @@ class SceneSearchField extends StatelessWidget {
       onSubmitted: onSubmitted,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        prefixIcon: const Icon(Icons.search, size: 20),
+        prefixIcon: const Icon(Icons.search),
         hintText: hintText,
-        border: const OutlineInputBorder(),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: SceneSpace.x2),
-        suffixIconConstraints: const BoxConstraints(minWidth: 0),
         suffixIcon: hasText
             ? IconButton(
                 tooltip: 'クリア',
@@ -146,22 +147,22 @@ class SceneEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(Space.x24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 42, color: colorScheme.primary),
-              const SizedBox(height: 12),
+              Icon(icon, size: IconSize.x24, color: colorScheme.onSurfaceVariant),
+              const SizedBox(height: Space.x12),
               Text(
                 title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               if (message != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 Text(
                   message!,
                   textAlign: TextAlign.center,
@@ -198,7 +199,7 @@ class SceneSidebarHeader extends StatelessWidget {
         children: [
           Text(title, style: Theme.of(context).textTheme.titleLarge),
           if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: Space.x4),
             Text(
               subtitle!,
               maxLines: 2,

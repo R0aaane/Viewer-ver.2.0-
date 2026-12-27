@@ -95,8 +95,12 @@ class _ThumbTile extends StatelessWidget {
   Widget _buildFolderPlaceholder(BuildContext context) {
     return Container(
       alignment: Alignment.center,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: const Icon(Icons.folder, size: 56),
+      color: context.colors.surface,
+      child: Icon(
+        Icons.folder,
+        size: IconSize.x24,
+        color: context.colors.textSub,
+      ),
     );
   }
 
@@ -104,7 +108,7 @@ class _ThumbTile extends StatelessWidget {
     return PopupMenuButton<_ThumbTileMenuAction>(
       tooltip: 'アイテムメニュー',
       padding: EdgeInsets.zero,
-      icon: const Icon(Icons.more_vert, size: 18),
+      icon: const Icon(Icons.more_vert, size: IconSize.x20),
       onSelected: (action) {
         if (action == _ThumbTileMenuAction.inspect) onInspect?.call();
         if (action == _ThumbTileMenuAction.renameItem) {
@@ -580,28 +584,74 @@ extension _GalleryGridView on _GalleryGridPageState {
     }
 
     return _appendTopBarRescanAction([
-      IconButton(
-        tooltip: 'ホームへ',
-        onPressed: () {
-          _exitSelectMode();
-          setState(() => _page = _MainPage.home);
-        },
-        icon: const Icon(Icons.home_outlined),
-      ),
-      IconButton(
-        tooltip: 'ギャラリーへ',
-        onPressed: () {
-          _exitSelectMode();
-          setState(() => _page = _MainPage.gallery);
-        },
-        icon: const Icon(Icons.photo_library_outlined),
+      _buildLibrarySearchButton(),
+      PopupMenuButton<int>(
+        tooltip: '表示する列数',
+        icon: const Icon(Icons.grid_view_outlined),
+        initialValue: _detailedBrowseCardColumns,
+        onSelected: _saveDetailedBrowseCardColumns,
+        itemBuilder: (_) => [
+          for (var columns = 1; columns <= 4; columns++)
+            CheckedPopupMenuItem(
+              value: columns,
+              checked: columns == _detailedBrowseCardColumns,
+              child: Text('$columns列'),
+            ),
+        ],
       ),
     ]);
   }
 
+  /// Shows the search field, which stays while it holds a query.
+  Widget _buildLibrarySearchButton() => IconButton(
+    tooltip: _librarySearchVisible ? '検索を閉じる' : 'ライブラリを検索',
+    isSelected: _librarySearchVisible,
+    onPressed: () {
+      final show = !_librarySearchVisible;
+      setState(() => _librarySearchVisible = show);
+      if (!show) return;
+      final focus = _page == _MainPage.gallery
+          ? _searchFocusNode
+          : _homeSearchFocusNode;
+      WidgetsBinding.instance.addPostFrameCallback((_) => focus.requestFocus());
+    },
+    icon: const Icon(Icons.search),
+    selectedIcon: const Icon(Icons.search_off),
+  );
+
+  static const _sortLabels = <_SortMode, String>{
+    _SortMode.updatedAt: '更新日',
+    _SortMode.addedAt: '追加日',
+    _SortMode.ratingHighFirst: '評価の高い順',
+    _SortMode.name: '名前',
+    _SortMode.unreadFirst: '未読',
+    _SortMode.readFirst: '既読',
+    _SortMode.bookmarkedFirst: 'しおり',
+  };
+
+  List<Widget> _sortChips({
+    required _SortMode selected,
+    required ValueChanged<_SortMode> onSelected,
+    bool rating = false,
+  }) => [
+    for (final MapEntry(key: mode, value: label) in _sortLabels.entries)
+      if (rating || mode != _SortMode.ratingHighFirst)
+        ChoiceChip(
+          label: Text(label),
+          tooltip: '$labelで並べ替え',
+          selected: mode == selected,
+          onSelected: (_) {
+            if (mode != selected) onSelected(mode);
+          },
+        ),
+  ];
+
   List<Widget> _buildGalleryAppBarActions(TabController controller) {
     if (!_selectMode) {
-      return _appendTopBarRescanAction(<Widget>[_buildGalleryOverflowMenu()]);
+      return _appendTopBarRescanAction(<Widget>[
+        _buildLibrarySearchButton(),
+        _buildGalleryOverflowMenu(),
+      ]);
     }
 
     if (MediaQuery.sizeOf(context).width < 600) {
@@ -725,9 +775,9 @@ extension _GalleryGridView on _GalleryGridPageState {
         onRefresh: _handlePullToRefresh,
         child: _buildEmptyBody(
           title: 'フォルダが未選択です',
-          message: 'サイドバーまたはホーム画面から表示するフォルダを選択してください。',
-          actionLabel: 'ホームを開く',
-          onAction: () => setState(() => _page = _MainPage.home),
+          message: 'メニューから表示するフォルダを選択してください。',
+          actionLabel: 'メニューを開く',
+          onAction: () => setState(() => _page = _MainPage.menu),
         ),
       );
     }
@@ -870,7 +920,7 @@ extension _GalleryGridView on _GalleryGridPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('タグ反映の更新に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('タグ反映の更新に失敗しました: $e'));
     }
   }
 
@@ -907,31 +957,34 @@ extension _GalleryGridView on _GalleryGridPageState {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: EdgeInsets.fromLTRB(
+                context.pageMargin,
+                Space.x12,
+                context.pageMargin,
+                0,
+              ),
               child: Text(
                 '${items.length} 件${_isGallerySearchActive ? ' · 絞り込み中' : ''}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
           ),
-          if (useSearchPager &&
-              items.length > _GalleryGridPageState._gallerySearchPageSize)
-            SliverToBoxAdapter(child: _buildGallerySearchPager(items.length))
-          else if (showPager && _galleryTotal > _GalleryGridPageState._pageSize)
-            SliverToBoxAdapter(child: _buildPager()),
           SliverPadding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.pageMargin,
+              vertical: Space.x12,
+            ),
             sliver: _libraryListView
                 ? SliverList.builder(
                     itemCount: visibleItems.length,
                     itemBuilder: (context, index) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: Space.x8),
                       child: SizedBox(
                         height:
                             104 *
                             MediaQuery.textScalerOf(
                               context,
-                            ).scale(1).clamp(1, 1.5),
+                            ).scale(1).clamp(1, 2),
                         child: _buildGridTile(
                           visibleItems[index],
                           showFolderLabel: showFolderLabel,
@@ -940,23 +993,29 @@ extension _GalleryGridView on _GalleryGridPageState {
                       ),
                     ),
                   )
-                : SliverGrid(
-                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: _libraryLargeCovers ? 300 : 220,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 0.65,
-                    ),
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final item = visibleItems[index];
-                      return _buildGridTile(
-                        item,
+                : SliverLayoutBuilder(
+                    builder: (context, constraints) => SliverGrid.builder(
+                      gridDelegate: CoverTile.gridDelegate(
+                        context,
+                        constraints.crossAxisExtent,
+                        columns: _libraryLargeCovers
+                            ? math.max(1, constraints.crossAxisExtent ~/ 304)
+                            : null,
+                      ),
+                      itemCount: visibleItems.length,
+                      itemBuilder: (context, index) => _buildGridTile(
+                        visibleItems[index],
                         showFolderLabel: showFolderLabel,
                         detailItemsSource: items,
-                      );
-                    }, childCount: visibleItems.length),
+                      ),
+                    ),
                   ),
           ),
+          if (useSearchPager &&
+              items.length > _GalleryGridPageState._gallerySearchPageSize)
+            SliverToBoxAdapter(child: _buildGallerySearchPager(items.length))
+          else if (showPager && _galleryTotal > _GalleryGridPageState._pageSize)
+            SliverToBoxAdapter(child: _buildPager()),
         ],
       ),
     );
@@ -993,13 +1052,14 @@ extension _GalleryGridView on _GalleryGridPageState {
     final useDropdown = totalPages > 10;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      padding: const EdgeInsets.fromLTRB(Space.x12, Space.x12, Space.x12, Space.x8),
       child: Row(
         children: [
           Text('$start-$end / $total'),
           const Spacer(),
           if (useDropdown)
-            DropdownButton<int>(
+            SelectBox(child: DropdownButton<int>(
+              style: context.text.bodyLarge,
               value: clamped,
               items: List.generate(
                 totalPages,
@@ -1012,7 +1072,7 @@ extension _GalleryGridView on _GalleryGridPageState {
                 if (value == null || value == clamped) return;
                 setState(() => _gallerySearchPageIndex = value);
               },
-            )
+            ))
           else
             Flexible(
               child: SingleChildScrollView(
@@ -1021,7 +1081,7 @@ extension _GalleryGridView on _GalleryGridPageState {
                   children: List.generate(totalPages, (index) {
                     final selected = index == clamped;
                     return Padding(
-                      padding: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.only(left: Space.x8),
                       child: ChoiceChip(
                         label: Text('${index + 1}'),
                         selected: selected,
@@ -1050,7 +1110,7 @@ extension _GalleryGridView on _GalleryGridPageState {
 
     return ControllerFocusable(
       debugLabel: 'gallery-tile-${item.id}',
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(Corner.x12),
       onLongPress: () {
         if (!_selectMode) {
           _enterSelectMode(item);
@@ -1159,13 +1219,14 @@ extension _GalleryGridView on _GalleryGridPageState {
     final useDropdown = totalPages > 10;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      padding: const EdgeInsets.fromLTRB(Space.x12, Space.x12, Space.x12, Space.x8),
       child: Row(
         children: [
           Text('$start-$end / $_galleryTotal'),
           const Spacer(),
           if (useDropdown)
-            DropdownButton<int>(
+            SelectBox(child: DropdownButton<int>(
+              style: context.text.bodyLarge,
               value: clamped,
               items: List.generate(
                 totalPages,
@@ -1178,7 +1239,7 @@ extension _GalleryGridView on _GalleryGridPageState {
                 if (value == null) return;
                 _loadGalleryPage(value);
               },
-            )
+            ))
           else
             Flexible(
               child: SingleChildScrollView(
@@ -1187,7 +1248,7 @@ extension _GalleryGridView on _GalleryGridPageState {
                   children: List.generate(totalPages, (index) {
                     final selected = index == clamped;
                     return Padding(
-                      padding: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.only(left: Space.x8),
                       child: ChoiceChip(
                         label: Text('${index + 1}'),
                         selected: selected,

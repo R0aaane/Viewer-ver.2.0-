@@ -119,21 +119,6 @@ class DetailTagController {
     }
   }
 
-  Color categoryColor(TagCategory category) {
-    switch (category) {
-      case TagCategory.artist:
-        return const Color(0xFFE0A15A);
-      case TagCategory.series:
-        return const Color(0xFF53B889);
-      case TagCategory.mediaType:
-        return const Color(0xFF4CA3D9);
-      case TagCategory.character:
-        return const Color(0xFF6D8CFF);
-      case TagCategory.free:
-        return const Color(0xFFC987A6);
-    }
-  }
-
   List<TagWithId> sortTagWithIdList(Iterable<TagWithId> source) {
     final list = source.toList(growable: false);
     list.sort((a, b) {

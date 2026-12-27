@@ -66,10 +66,10 @@ extension _GalleryThumbnailCache on _GalleryGridPageState {
     }
   }
 
-  String _mediaThumbCacheKey(MediaItem item) {
+  String _mediaThumbCacheKey(MediaItem item, int maxWidth) {
     final modified = item.modified?.millisecondsSinceEpoch ?? 0;
     final size = item.sizeBytes ?? -1;
-    return '$_repositoryGeneration|${item.id}|$modified|$size|$_GalleryGridPageState._mediaThumbMaxWidth';
+    return '$_repositoryGeneration|${item.id}|$modified|$size|$maxWidth';
   }
 
   ThumbPair? _mediaThumbCacheGet(String key) {
@@ -104,8 +104,11 @@ extension _GalleryThumbnailCache on _GalleryGridPageState {
     }
   }
 
-  Future<ThumbPair> _getMediaThumbPair(MediaItem item) {
-    final key = _mediaThumbCacheKey(item);
+  Future<ThumbPair> _getMediaThumbPair(
+    MediaItem item, {
+    int maxWidth = _GalleryGridPageState._mediaThumbMaxWidth,
+  }) {
+    final key = _mediaThumbCacheKey(item, maxWidth);
     final cached = _mediaThumbCacheGet(key);
     if (cached != null) return Future.value(cached);
 
@@ -118,7 +121,7 @@ extension _GalleryThumbnailCache on _GalleryGridPageState {
           try {
             final pair = await widget.repo.readThumbPair(
               item,
-              maxWidth: _GalleryGridPageState._mediaThumbMaxWidth,
+              maxWidth: maxWidth,
             );
             _mediaThumbCachePut(key, pair);
             return pair;

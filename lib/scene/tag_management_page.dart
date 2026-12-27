@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../database/tag_service.dart';
 import '../models/folder.dart';
 import '../models/mediaItem.dart';
@@ -9,6 +10,8 @@ import '../models/tag.dart';
 import '../repository/mediaRepository.dart';
 import 'TagResults.dart';
 import 'widgets/scene_ui.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
 
 enum _TagViewMode { list, card }
 
@@ -284,21 +287,6 @@ class _TagManagementPageState extends State<TagManagementPage> {
     }
   }
 
-  Color _categoryColor(BuildContext context, TagCategory category) {
-    switch (category) {
-      case TagCategory.artist:
-        return const Color(0xFFE49BB8);
-      case TagCategory.series:
-        return const Color(0xFFA1C6FF);
-      case TagCategory.mediaType:
-        return const Color(0xFFE7B476);
-      case TagCategory.character:
-        return const Color(0xFF8DD6B3);
-      case TagCategory.free:
-        return Theme.of(context).colorScheme.primary;
-    }
-  }
-
   List<_ResolvedTagEntry> _resolveEntries(_TagManagementData data) {
     final query = _query.toLowerCase();
     final filtered = <_ResolvedTagEntry>[];
@@ -566,10 +554,10 @@ class _TagManagementPageState extends State<TagManagementPage> {
                     ? 'このタグを削除します。関連付けも削除されます。'
                     : '${entries.length}件のタグを削除します。関連付けも削除されます。',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               for (final name in preview)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.only(bottom: Space.x4),
                   child: Text('• $name'),
                 ),
               if (entries.length > preview.length)
@@ -582,6 +570,7 @@ class _TagManagementPageState extends State<TagManagementPage> {
               child: const Text('キャンセル'),
             ),
             FilledButton(
+              style: dangerButtonStyle(context),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('削除'),
             ),
@@ -739,43 +728,41 @@ class _TagManagementPageState extends State<TagManagementPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(description),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x12),
                 Text(
                   'カテゴリ: ${_categoryLabel(category)}',
                   style: Theme.of(dialogContext).textTheme.bodySmall,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: Space.x8,
+                  runSpacing: Space.x8,
                   children: [
                     for (final source in sources)
                       Chip(
                         label: Text(source.tag.name),
-                        visualDensity: VisualDensity.compact,
                       ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                TextField(
+                const SizedBox(height: Space.x24),
+                LabeledField(label: '統合先タグ名', child: TextField(
                   controller: controller,
                   autofocus: true,
                   decoration: const InputDecoration(
-                    labelText: '統合先タグ名',
+                    label: FieldLabel('統合先タグ名'),
                     hintText: 'タグ名を入力',
-                    border: OutlineInputBorder(),
                   ),
-                ),
+                )),
                 if (suggestions.isNotEmpty) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: Space.x12),
                   Text(
                     '候補',
                     style: Theme.of(dialogContext).textTheme.labelLarge,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: Space.x8),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: Space.x8,
+                    runSpacing: Space.x8,
                     children: [
                       for (final candidate in suggestions.take(10))
                         ActionChip(
@@ -789,7 +776,7 @@ class _TagManagementPageState extends State<TagManagementPage> {
                                 )
                                 ? Icons.call_merge
                                 : _categoryIcon(candidate.tag.category),
-                            size: 16,
+                            size: IconSize.x16,
                           ),
                           onPressed: () {
                             controller.text = candidate.tag.name;
@@ -941,7 +928,7 @@ class _TagManagementPageState extends State<TagManagementPage> {
 
   Widget _buildPreviewThumb(MediaItem item) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(Corner.x8),
       child: FutureBuilder<ThumbPair>(
         future: widget.repo.readThumbPair(item, maxWidth: 180),
         builder: (context, snapshot) {
@@ -956,11 +943,6 @@ class _TagManagementPageState extends State<TagManagementPage> {
             return Container(
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
               alignment: Alignment.center,
-              child: const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
             );
           }
           return Image.memory(
@@ -973,91 +955,94 @@ class _TagManagementPageState extends State<TagManagementPage> {
     );
   }
 
+  /// Up to three covers of the tag's works, side by side in one frame.
   Widget _buildPreviewStrip(_TagUsageSummary summary) {
-    if (summary.previewItems.isEmpty) {
-      return Container(
-        height: 54,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Text('プレビューなし', style: TextStyle(fontSize: 11)),
-      );
-    }
-
-    return SizedBox(
-      height: 54,
-      child: Row(
-        children: [
-          for (final item in summary.previewItems) ...[
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: AspectRatio(
-                  aspectRatio: 3 / 4,
-                  child: _buildPreviewThumb(item),
-                ),
+    final items = summary.previewItems.take(3).toList();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Corner.x8),
+      child: ColoredBox(
+        color: context.colors.raised,
+        child: items.isEmpty
+            ? Center(
+                child: Icon(Icons.sell_outlined, color: context.colors.textSub),
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, item) in items.indexed) ...[
+                    if (index > 0) const SizedBox(width: Space.x4),
+                    Expanded(child: _buildPreviewThumb(item)),
+                  ],
+                ],
               ),
+      ),
+    );
+  }
+
+  String _tagFacts(_ResolvedTagEntry resolved) => [
+    '${resolved.summary.count}件',
+    if (_categoryFilter == null) _categoryLabel(resolved.entry.tag.category),
+    if ((resolved.summary.lastUsedAt?.millisecondsSinceEpoch ?? 0) > 0)
+      '使用 ${_formatDateTime(resolved.summary.lastUsedAt)}',
+  ].join(' · ');
+
+  Widget _buildTagMenu(TagWithId entry, _TagManagementData data) =>
+      PopupMenuButton<VoidCallback>(
+        tooltip: '「${entry.tag.name}」の操作',
+        enabled: !_runningAction,
+        icon: const Icon(Icons.more_horiz),
+        onSelected: (action) => action(),
+        itemBuilder: (context) => [
+          for (final (icon, label, action, danger) in [
+            (
+              Icons.edit_outlined,
+              '編集',
+              () => _showRenameDialog(entry, data),
+              false,
             ),
-          ],
-          for (var i = summary.previewItems.length; i < 3; i++) ...[
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
+            (
+              Icons.call_merge_outlined,
+              '統合',
+              () => _showMergeDialog(<TagWithId>[entry], data),
+              false,
+            ),
+            (
+              Icons.check_circle_outline,
+              '選択',
+              () => _toggleSelection(entry.tagId),
+              false,
+            ),
+            (
+              Icons.delete_outline,
+              '削除',
+              () => _confirmDelete(<TagWithId>[entry]),
+              true,
+            ),
+          ])
+            PopupMenuItem(
+              value: action,
+              child: Row(
+                children: [
+                  Icon(icon, color: danger ? context.colors.danger : null),
+                  const SizedBox(width: Space.x12),
+                  Text(
+                    label,
+                    style: danger
+                        ? TextStyle(color: context.colors.danger)
+                        : null,
                   ),
-                ),
+                ],
               ),
             ),
-          ],
         ],
-      ),
-    );
-  }
+      );
 
-  Widget _buildCountBadge(_TagUsageSummary summary) {
-    final color = Theme.of(context).colorScheme.primary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        '${summary.count}件',
-        style: TextStyle(color: color, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-
-  Widget _buildCategoryBadge(TagCategory category) {
-    final color = _categoryColor(context, category);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(_categoryIcon(category), size: 15, color: color),
-          const SizedBox(width: 6),
-          Text(
-            _categoryLabel(category),
-            style: TextStyle(color: color, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
+  void _pressTag(TagWithId entry) {
+    if (_selectedTagIds.isNotEmpty) {
+      _toggleSelection(entry.tagId);
+    } else {
+      _openTagResults(entry);
+    }
   }
 
   Widget _buildMergeSuggestionChips(
@@ -1080,15 +1065,13 @@ class _TagManagementPageState extends State<TagManagementPage> {
             '統合候補',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Space.x8),
           for (var i = 0; i < suggestions.length; i++) ...[
             ActionChip(
-              visualDensity: VisualDensity.compact,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              avatar: const Icon(Icons.call_merge, size: 14),
+              avatar: const Icon(Icons.call_merge, size: IconSize.x16),
               label: Text(
                 '${suggestions[i].tag.name} '
                 '${data.usageIndex.summaryFor(suggestions[i].tag).count}件',
@@ -1101,7 +1084,7 @@ class _TagManagementPageState extends State<TagManagementPage> {
                       initialTargetName: suggestions[i].tag.name,
                     ),
             ),
-            if (i != suggestions.length - 1) const SizedBox(width: 6),
+            if (i != suggestions.length - 1) const SizedBox(width: Space.x8),
           ],
         ],
       ),
@@ -1121,186 +1104,58 @@ class _TagManagementPageState extends State<TagManagementPage> {
 
   Widget _buildListItem(_ResolvedTagEntry resolved, _TagManagementData data) {
     final entry = resolved.entry;
-    final summary = resolved.summary;
     final selected = _selectedTagIds.contains(entry.tagId);
-
-    return Card(
-      margin: EdgeInsets.zero,
+    return Material(
+      color: selected ? context.colors.selected : Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          if (_selectedTagIds.isNotEmpty) {
-            _toggleSelection(entry.tagId);
-            return;
-          }
-          _openTagResults(entry);
-        },
+        onTap: () => _pressTag(entry),
         onLongPress: () => _toggleSelection(entry.tagId),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 1180;
-              final medium = constraints.maxWidth >= 820;
-              final suggestionChips = _buildMergeSuggestionChips(
-                resolved,
-                data,
-                maxSuggestions: wide ? 3 : 2,
-              );
-
-              final infoColumn = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          entry.tag.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      _buildCountBadge(summary),
-                    ],
-                  ),
-                  if (resolved.mergeSuggestions.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    suggestionChips,
-                  ],
-                ],
-              );
-
-              final actionRow = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '編集',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: _runningAction
-                        ? null
-                        : () => _showRenameDialog(entry, data),
-                  ),
-                  IconButton(
-                    tooltip: '統合',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.call_merge_outlined),
-                    onPressed: _runningAction
-                        ? null
-                        : () => _showMergeDialog(<TagWithId>[entry], data),
-                  ),
-                  IconButton(
-                    tooltip: '削除',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: _runningAction
-                        ? null
-                        : () => _confirmDelete(<TagWithId>[entry]),
-                  ),
-                ],
-              );
-
-              if (wide) {
-                return Row(
+          padding: const EdgeInsets.symmetric(vertical: Space.x8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+          Row(
+            children: [
+              if (_selectedTagIds.isNotEmpty)
+                Checkbox(
+                  value: selected,
+                  onChanged: _runningAction
+                      ? null
+                      : (_) => _toggleSelection(entry.tagId),
+                ),
+              SizedBox(
+                width: 104,
+                height: 56,
+                child: _buildPreviewStrip(resolved.summary),
+              ),
+              const SizedBox(width: Space.x16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Checkbox(
-                      value: selected,
-                      onChanged: _runningAction
-                          ? null
-                          : (_) => _toggleSelection(entry.tagId),
+                    Text(
+                      entry.tag.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.titleSmall,
                     ),
-                    const SizedBox(width: 6),
-                    SizedBox(
-                      width: 108,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _buildCategoryBadge(entry.tag.category),
-                      ),
+                    const SizedBox(height: Space.x4),
+                    Text(
+                      _tagFacts(resolved),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodySmall,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(flex: 4, child: infoColumn),
-                    const SizedBox(width: 16),
-                    SizedBox(width: 180, child: _buildPreviewStrip(summary)),
-                    const SizedBox(width: 16),
-                    SizedBox(
-                      width: 118,
-                      child: Text(
-                        _formatDateTime(summary.lastUsedAt),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    actionRow,
                   ],
-                );
-              }
-
-              if (medium) {
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        Checkbox(
-                          value: selected,
-                          onChanged: _runningAction
-                              ? null
-                              : (_) => _toggleSelection(entry.tagId),
-                        ),
-                        const SizedBox(width: 6),
-                        _buildCategoryBadge(entry.tag.category),
-                        const SizedBox(width: 12),
-                        Expanded(child: infoColumn),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 110,
-                          child: Text(
-                            _formatDateTime(summary.lastUsedAt),
-                            style: Theme.of(context).textTheme.bodySmall,
-                            textAlign: TextAlign.right,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        actionRow,
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _buildPreviewStrip(summary),
-                  ],
-                );
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Checkbox(
-                        value: selected,
-                        onChanged: _runningAction
-                            ? null
-                            : (_) => _toggleSelection(entry.tagId),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(child: _buildCategoryBadge(entry.tag.category)),
-                      actionRow,
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  infoColumn,
-                  const SizedBox(height: 10),
-                  _buildPreviewStrip(summary),
-                  const SizedBox(height: 8),
-                  Text(
-                    '使用日時: ${_formatDateTime(summary.lastUsedAt)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              );
-            },
+                ),
+              ),
+              _buildTagMenu(entry, data),
+            ],
+          ),
+          if (resolved.mergeSuggestions.isNotEmpty)
+            _buildMergeSuggestionChips(resolved, data, maxSuggestions: 3),
+            ],
           ),
         ),
       ),
@@ -1309,106 +1164,57 @@ class _TagManagementPageState extends State<TagManagementPage> {
 
   Widget _buildCardItem(_ResolvedTagEntry resolved, _TagManagementData data) {
     final entry = resolved.entry;
-    final summary = resolved.summary;
     final selected = _selectedTagIds.contains(entry.tagId);
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          if (_selectedTagIds.isNotEmpty) {
-            _toggleSelection(entry.tagId);
-            return;
-          }
-          _openTagResults(entry);
-        },
-        onLongPress: () => _toggleSelection(entry.tagId),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Column(
+    return InkWell(
+      borderRadius: BorderRadius.circular(Corner.x12),
+      onTap: () => _pressTag(entry),
+      onLongPress: () => _toggleSelection(entry.tagId),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _buildPreviewStrip(resolved.summary),
+                if (_selectedTagIds.isNotEmpty)
+                  Positioned(
+                    top: Space.x8,
+                    left: Space.x8,
+                    child: CoverCheck(selected: selected),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.x8),
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Checkbox(
-                    value: selected,
-                    onChanged: _runningAction
-                        ? null
-                        : (_) => _toggleSelection(entry.tagId),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(child: _buildCategoryBadge(entry.tag.category)),
-                  _buildCountBadge(summary),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                entry.tag.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                summary.previewItems.isEmpty
-                    ? '代表作品なし'
-                    : summary.previewItems.first.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (resolved.mergeSuggestions.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _buildMergeSuggestionChips(resolved, data, maxSuggestions: 2),
-              ],
-              const SizedBox(height: 10),
-              _buildPreviewStrip(summary),
-              const Spacer(),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _formatDateTime(summary.lastUsedAt),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.tag.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: context.text.titleSmall,
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '編集',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: _runningAction
-                        ? null
-                        : () => _showRenameDialog(entry, data),
-                  ),
-                  IconButton(
-                    tooltip: '統合',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.call_merge_outlined),
-                    onPressed: _runningAction
-                        ? null
-                        : () => _showMergeDialog(<TagWithId>[entry], data),
-                  ),
-                  IconButton(
-                    tooltip: '削除',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: _runningAction
-                        ? null
-                        : () => _confirmDelete(<TagWithId>[entry]),
-                  ),
-                ],
+                    Text(
+                      _tagFacts(resolved),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodySmall,
+                    ),
+                  ],
+                ),
               ),
+              _buildTagMenu(entry, data),
             ],
           ),
-        ),
+          if (resolved.mergeSuggestions.isNotEmpty)
+            _buildMergeSuggestionChips(resolved, data, maxSuggestions: 2),
+        ],
       ),
     );
   }
@@ -1425,17 +1231,12 @@ class _TagManagementPageState extends State<TagManagementPage> {
         selectedEntries.map((entry) => entry.tag.category).toSet().length == 1;
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Theme.of(
-          context,
-        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(14),
-      ),
+      width: double.infinity,
+      color: context.colors.surface,
+      padding: EdgeInsets.symmetric(horizontal: context.pageMargin, vertical: Space.x12),
       child: Wrap(
-        spacing: 10,
-        runSpacing: 10,
+        spacing: Space.x12,
+        runSpacing: Space.x12,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
@@ -1455,14 +1256,17 @@ class _TagManagementPageState extends State<TagManagementPage> {
             onPressed: _runningAction ? null : _clearSelection,
             child: const Text('選択解除'),
           ),
-          FilledButton.tonalIcon(
+          OutlinedButton.icon(
             onPressed: _runningAction || !canMerge
                 ? null
                 : () => _showMergeDialog(selectedEntries, data),
             icon: const Icon(Icons.call_merge),
             label: const Text('一括統合'),
           ),
-          FilledButton.icon(
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.colors.danger,
+            ),
             onPressed: _runningAction || selectedEntries.isEmpty
                 ? null
                 : () => _confirmDelete(selectedEntries),
@@ -1509,159 +1313,87 @@ class _TagManagementPageState extends State<TagManagementPage> {
           : '$label $visible/$total';
       return ChoiceChip(
         selected: selected,
-        avatar: Icon(icon, size: 16),
+        showCheckmark: false,
+        avatar: Icon(
+          selected ? Icons.check : icon,
+          size: IconSize.x16,
+        ),
         label: Text(text),
         onSelected: (_) => _setCategoryFilter(category),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        context.pageMargin,
+        Space.x8,
+        context.pageMargin,
+        Space.x8,
+      ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 920;
-              final searchField = Expanded(
-                child: SceneSearchField(
-                  controller: _searchController,
-                  hintText: 'タグ名で検索',
-                  onChanged: _setQuery,
-                  onClear: () {
-                    _searchController.clear();
-                    _setQuery('');
-                  },
-                ),
-              );
-
-              final viewToggle = SegmentedButton<_TagViewMode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment<_TagViewMode>(
-                    value: _TagViewMode.list,
-                    icon: Icon(Icons.view_list_outlined),
-                    label: Text('リスト'),
-                  ),
-                  ButtonSegment<_TagViewMode>(
-                    value: _TagViewMode.card,
-                    icon: Icon(Icons.view_module_outlined),
-                    label: Text('カード'),
-                  ),
-                ],
-                selected: <_TagViewMode>{_viewMode},
-                onSelectionChanged: _runningAction
-                    ? null
-                    : (selection) => _setViewMode(selection.first),
-              );
-
-              final sortDropdown = DropdownButtonFormField<_TagSortMode>(
-                initialValue: _sortMode,
-                isDense: true,
-                decoration: const InputDecoration(
-                  labelText: '並び順',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: _TagSortMode.countDesc,
-                    child: Text('件数順'),
-                  ),
-                  DropdownMenuItem(
-                    value: _TagSortMode.nameAsc,
-                    child: Text('名前順'),
-                  ),
-                  DropdownMenuItem(
-                    value: _TagSortMode.recentDesc,
-                    child: Text('使用日時順'),
-                  ),
-                ],
-                onChanged: _runningAction
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          _setSortMode(value);
-                        }
-                      },
-              );
-
-              if (compact) {
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        searchField,
-                        const SizedBox(width: 10),
-                        IconButton(
-                          tooltip: '再読み込み',
-                          onPressed: _runningAction ? null : _refresh,
-                          icon: const Icon(Icons.refresh),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: sortDropdown),
-                        const SizedBox(width: 10),
-                        viewToggle,
-                      ],
-                    ),
-                  ],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  searchField,
-                  const SizedBox(width: 12),
-                  SizedBox(width: 150, child: sortDropdown),
-                  const SizedBox(width: 12),
-                  viewToggle,
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: '再読み込み',
-                    onPressed: _runningAction ? null : _refresh,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
-              );
+          ChipRow(
+            children: [
+              categoryChip(null),
+              for (final category in TagCategory.values) categoryChip(category),
+            ],
+          ),
+          const SizedBox(height: Space.x12),
+          SceneSearchField(
+            controller: _searchController,
+            hintText: 'タグ名で検索',
+            onChanged: _setQuery,
+            onClear: () {
+              _searchController.clear();
+              _setQuery('');
             },
           ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  categoryChip(null),
-                  const SizedBox(width: 8),
-                  for (final category in TagCategory.values) ...[
-                    categoryChip(category),
-                    const SizedBox(width: 8),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
+          const SizedBox(height: Space.x8),
           Row(
             children: [
-              Text(
-                '表示 $visibleCount / $totalCount タグ',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              Expanded(
+                child: Text(
+                  visibleCount == totalCount
+                      ? '$totalCount件のタグ'
+                      : '$visibleCount / $totalCount件のタグ',
+                  style: context.text.titleSmall,
+                ),
               ),
-              const SizedBox(width: 12),
               if (_runningAction)
                 const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
+              const SizedBox(width: Space.x8),
+              ChoiceMenuChip<_TagSortMode>(
+                tooltip: '並び順',
+                value: _sortMode,
+                labels: const {
+                  _TagSortMode.countDesc: '件数順',
+                  _TagSortMode.nameAsc: '名前順',
+                  _TagSortMode.recentDesc: '使用日時順',
+                },
+                onSelected: _runningAction ? null : _setSortMode,
+              ),
+              IconButton(
+                tooltip: _viewMode == _TagViewMode.list
+                    ? 'カードで表示'
+                    : 'リストで表示',
+                onPressed: _runningAction
+                    ? null
+                    : () => _setViewMode(
+                        _viewMode == _TagViewMode.list
+                            ? _TagViewMode.card
+                            : _TagViewMode.list,
+                      ),
+                icon: Icon(
+                  _viewMode == _TagViewMode.list
+                      ? Icons.grid_view_outlined
+                      : Icons.view_list_outlined,
+                ),
+              ),
             ],
           ),
         ],
@@ -1683,12 +1415,13 @@ class _TagManagementPageState extends State<TagManagementPage> {
 
     if (_viewMode == _TagViewMode.card) {
       return GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 360,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          mainAxisExtent: 214,
+        padding: EdgeInsets.fromLTRB(context.pageMargin, 0, context.pageMargin, Space.x24),
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 280,
+          mainAxisSpacing: Space.x16,
+          crossAxisSpacing: Space.x16,
+          mainAxisExtent:
+              160 + MediaQuery.textScalerOf(context).scale(88),
         ),
         itemCount: visibleEntries.length,
         itemBuilder: (context, index) {
@@ -1698,9 +1431,9 @@ class _TagManagementPageState extends State<TagManagementPage> {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: EdgeInsets.fromLTRB(context.pageMargin, 0, context.pageMargin, Space.x24),
       itemCount: visibleEntries.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
         return _buildListItem(visibleEntries[index], data);
       },
@@ -1710,12 +1443,24 @@ class _TagManagementPageState extends State<TagManagementPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('タグ管理')),
+      appBar: AppBar(
+        title: const Text('タグ管理'),
+        actions: [
+          IconButton(
+            tooltip: '再読み込み',
+            onPressed: _runningAction ? null : _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: FutureBuilder<_TagManagementData>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SingleChildScrollView(
+              padding: EdgeInsets.all(Space.x24),
+              child: SkeletonList(label: 'タグを読み込み中'),
+            );
           }
           if (snapshot.hasError) {
             return SceneEmptyState(
@@ -1731,9 +1476,12 @@ class _TagManagementPageState extends State<TagManagementPage> {
           return Column(
             children: [
               _buildToolbar(data, visibleEntries),
-              if (_selectedTagIds.isNotEmpty)
-                _buildSelectionBar(visibleEntries, data),
               Expanded(child: _buildBody(data, visibleEntries)),
+              if (_selectedTagIds.isNotEmpty)
+                SafeArea(
+                  top: false,
+                  child: _buildSelectionBar(visibleEntries, data),
+                ),
             ],
           );
         },

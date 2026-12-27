@@ -5,12 +5,15 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/generated_media_repository.dart';
 import '../repository/generation_chat_repository.dart';
 import '../services/local_generation_service.dart';
 import 'generation_chat_loras_page.dart';
 import 'generation_chat_review.dart';
 import 'generation_jobs_page.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
 
 class GenerationChatPage extends StatefulWidget {
   final String? token;
@@ -193,7 +196,7 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
         unawaited(
           _scroll.animateTo(
             _scroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 200),
+            duration: Motion.open,
             curve: Curves.easeOut,
           ),
         );
@@ -365,38 +368,43 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
   Widget _referenceList() {
     final style = _references['style'] as GalleryJson?;
     final authors = (style?['authors'] as List?)?.cast<String>() ?? const [];
-    return ExpansionTile(
-      initiallyExpanded: _references.isNotEmpty,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-      title: Text(
-        _references.isEmpty ? '参照画像を追加' : '参照画像（${_references.length}件）',
-      ),
-      leading: const Icon(Icons.image_outlined),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Wrap(
-            spacing: 8,
-            children: [
-              for (final entry in _references.entries)
-                InputChip(
-                  label: Text(
-                    '${generationReferenceRoles[entry.key]} · ${entry.value['title']} / ${entry.value['page']}ページ'
-                    '${(entry.value['target'] as String).isEmpty ? '' : ' · ${entry.value['target']}'}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onDeleted: _canEdit
-                      ? () =>
-                            _operate(() => _repo!.remove(_session!, entry.key))
-                      : null,
+        SectionTitle(
+          _references.isEmpty ? '参照画像' : '参照画像（${_references.length}件）',
+        ),
+        Wrap(
+          spacing: Space.x8,
+          runSpacing: Space.x8,
+          children: [
+            for (final entry in _references.entries)
+              InputChip(
+                avatar: const Icon(Icons.image_outlined, size: IconSize.x20),
+                label: Text(
+                  '${generationReferenceRoles[entry.key]} · ${entry.value['title']} / ${entry.value['page']}ページ'
+                  '${(entry.value['target'] as String).isEmpty ? '' : ' · ${entry.value['target']}'}',
+                  overflow: TextOverflow.ellipsis,
                 ),
-            ],
-          ),
+                onDeleted: _canEdit
+                    ? () => _operate(() => _repo!.remove(_session!, entry.key))
+                    : null,
+              ),
+            ActionChip(
+              avatar: const Icon(
+                Icons.add_photo_alternate_outlined,
+                size: IconSize.x20,
+              ),
+              label: const Text('画像を追加'),
+              onPressed: _canEdit ? _pickImage : null,
+            ),
+          ],
         ),
         if (authors.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: DropdownButton<String>(
+            padding: const EdgeInsets.only(top: Space.x12),
+            child: SelectBox(child: DropdownButton<String>(
+              style: context.text.bodyLarge,
               isExpanded: true,
               value:
                   style?['author'] as String? ??
@@ -414,13 +422,8 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
                       }
                     }
                   : null,
-            ),
+            )),
           ),
-        TextButton.icon(
-          onPressed: _canEdit ? _pickImage : null,
-          icon: const Icon(Icons.add_photo_alternate_outlined),
-          label: const Text('画像ファイルを追加'),
-        ),
       ],
     );
   }
@@ -437,9 +440,9 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
         Align(
           alignment: Alignment.centerRight,
           child: Card(
-            color: colors.secondaryContainer,
+            color: context.colors.selected,
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: EdgeInsets.all(context.cardPadding),
               child: SelectableText(turn['message'] as String),
             ),
           ),
@@ -448,19 +451,19 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const SizedBox.square(
-              dimension: 22,
+              dimension: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             title: Text(_progress(turn)),
           ),
         if (turn['reply'] case final String reply)
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(Space.x12),
             child: SelectableText(reply),
           ),
         if (turn['error'] case final String error)
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(Space.x12),
             child: Text(error, style: TextStyle(color: colors.error)),
           ),
         if (latest && turn['state'] == 'ready' && plan != null)
@@ -475,59 +478,77 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
             approve: (edits) => _approve(turn, edits),
           ),
         if (job != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _jobLabel(job),
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  if (job['error'] case final String error) Text(error),
-                  if (!_terminal.contains(job['state']))
-                    const LinearProgressIndicator(),
-                  if (plan != null)
-                    ExpansionTile(
-                      title: const Text('今回のプロンプトと設定'),
-                      children: [
-                        for (final entry
-                            in (plan['parameters'] as GalleryJson).entries)
-                          if (entry.value != null)
-                            ListTile(
-                              dense: true,
-                              title: Text(
-                                (plan['editable']?[entry.key]?['label'] ??
-                                        entry.key)
-                                    .toString(),
-                              ),
-                              subtitle: SelectableText(entry.value.toString()),
-                            ),
-                      ],
-                    ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: Space.x12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final ids = (job['mediaIds'] as List).cast<String>();
+                  final width = ids.length == 1
+                      ? constraints.maxWidth.clamp(0.0, 480.0)
+                      : ((constraints.maxWidth - Space.x12) / 2).clamp(
+                          0.0,
+                          320.0,
+                        );
+                  return Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: Space.x12,
+                    runSpacing: Space.x12,
                     children: [
-                      for (final id in (job['mediaIds'] as List).cast<String>())
-                        Column(
+                      for (final id in ids)
+                        SizedBox(
                           key: ValueKey(id),
-                          children: [
-                            _ChatImage(repo: _images!, id: id),
-                            TextButton(
-                              onPressed: _canEdit
-                                  ? () => _useGeneratedImage(id)
-                                  : null,
-                              child: const Text('参照に使う'),
-                            ),
-                          ],
+                          width: width,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _ChatImage(repo: _images!, id: id),
+                              TextButton.icon(
+                                onPressed: _canEdit
+                                    ? () => _useGeneratedImage(id)
+                                    : null,
+                                icon: const Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                ),
+                                label: const Text('参照に使う'),
+                              ),
+                            ],
+                          ),
                         ),
                     ],
-                  ),
-                ],
+                  );
+                },
               ),
-            ),
+              Text(_jobLabel(job), style: context.text.bodySmall),
+              if (job['error'] case final String error)
+                Text(error, style: TextStyle(color: context.colors.danger)),
+              if (!_terminal.contains(job['state'])) ...[
+                const SizedBox(height: Space.x8),
+                const LinearProgressIndicator(),
+              ],
+              if (plan != null)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  shape: const Border(),
+                  title: const Text('今回のプロンプトと設定'),
+                  children: [
+                    for (final entry
+                        in (plan['parameters'] as GalleryJson).entries)
+                      if (entry.value != null)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            (plan['editable']?[entry.key]?['label'] ??
+                                    entry.key)
+                                .toString(),
+                          ),
+                          subtitle: SelectableText(entry.value.toString()),
+                        ),
+                  ],
+                ),
+              const SizedBox(height: Space.x16),
+            ],
           ),
       ],
     );
@@ -545,12 +566,55 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
         );
       });
 
+  /// References, the instruction and its button, always at the bottom.
+  Widget _composerBar() => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+    ),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.colors.divider)),
+      ),
+      child: SingleChildScrollView(
+        reverse: true,
+        padding: EdgeInsets.symmetric(
+          horizontal: context.pageMargin,
+          vertical: Space.x12,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _referenceList(),
+            const SizedBox(height: Space.x16),
+            LabeledField(label: '描きたい内容・変えたいところ', child: TextField(
+              controller: _composer,
+              minLines: 1,
+              maxLines: 4,
+              maxLength: 4000,
+              decoration: const InputDecoration(
+                label: FieldLabel('描きたい内容・変えたいところ'),
+                hintText: '例：猫耳の女の子を夕暮れの海辺で描いて',
+                counterText: '',
+              ),
+            )),
+            const SizedBox(height: Space.x12),
+            FilledButton.icon(
+              onPressed: _canEdit ? _send : null,
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('生成案を作成'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final turns = _turns;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('AI画像生成'),
+        title: const Text('画像生成'),
         actions: [
           IconButton(
             tooltip: '会話履歴',
@@ -603,7 +667,6 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
                   const ListTile(title: Text('このPCの生成サービスを準備中…')),
                 if (_connectingComfy)
                   const ListTile(title: Text('ComfyUIを起動・接続中…')),
-                if (_initialized) _referenceList(),
                 if (_error case final error?)
                   ListTile(
                     leading: const Icon(Icons.error_outline),
@@ -612,7 +675,7 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
                 Expanded(
                   child: ListView.builder(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+                    padding: const EdgeInsets.fromLTRB(Space.x12, Space.x12, Space.x12, Space.x24),
                     itemCount: turns.isEmpty ? 1 : turns.length,
                     itemBuilder: (context, index) => turns.isEmpty
                         ? (_initialized
@@ -621,34 +684,7 @@ class _GenerationChatPageState extends State<GenerationChatPage> {
                         : _turn(turns[index], index == turns.length - 1),
                   ),
                 ),
-                if (_initialized)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _composer,
-                            minLines: 1,
-                            maxLines: 4,
-                            maxLength: 4000,
-                            decoration: const InputDecoration(
-                              labelText: '描きたい内容・変えたいところ',
-                              hintText: '例：猫耳の女の子を夕暮れの海辺で描いて',
-                              counterText: '',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          tooltip: '生成案を作成',
-                          onPressed: _canEdit ? _send : null,
-                          icon: const Icon(Icons.send),
-                        ),
-                      ],
-                    ),
-                  ),
+                if (_initialized) _composerBar(),
               ],
             ),
           ),
@@ -708,10 +744,11 @@ class _ReferenceDialogState extends State<_ReferenceDialog> {
                 else
                   const LinearProgressIndicator(),
                 if (widget.recent case final recent? when recent.isNotEmpty)
-                  DropdownButtonFormField<String>(
+                  LabeledField(label: '追加先の会話', child: DropdownButtonFormField<String>(
+                    style: context.text.bodyLarge,
                     isExpanded: true,
                     initialValue: _selected,
-                    decoration: const InputDecoration(labelText: '追加先の会話'),
+                    decoration: const InputDecoration(label: FieldLabel('追加先の会話')),
                     items: [
                       const DropdownMenuItem(value: '', child: Text('新しい会話')),
                       for (final session in recent)
@@ -726,10 +763,13 @@ class _ReferenceDialogState extends State<_ReferenceDialog> {
                     onChanged: (value) {
                       if (value != null) _selected = value;
                     },
-                  ),
-                DropdownButtonFormField<String>(
+                  )),
+                const SizedBox(height: Space.x24),
+                LabeledField(label: '使い方', child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  style: context.text.bodyLarge,
                   initialValue: _role,
-                  decoration: const InputDecoration(labelText: '使い方'),
+                  decoration: const InputDecoration(label: FieldLabel('使い方')),
                   items: [
                     for (final entry in generationReferenceRoles.entries)
                       DropdownMenuItem(
@@ -740,15 +780,16 @@ class _ReferenceDialogState extends State<_ReferenceDialog> {
                   onChanged: (value) {
                     if (value != null) _role = value;
                   },
-                ),
-                TextField(
+                )),
+                const SizedBox(height: Space.x24),
+                LabeledField(label: '参照する対象（任意）', child: TextField(
                   maxLength: 300,
                   decoration: const InputDecoration(
-                    labelText: '参照する対象（任意）',
+                    label: FieldLabel('参照する対象（任意）'),
                     hintText: '例：左の黒髪の人物',
                   ),
                   onChanged: (value) => _target = value.trim(),
-                ),
+                )),
               ],
             ),
           ),
@@ -883,7 +924,7 @@ class _ChatImageState extends State<_ChatImage> {
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return const Padding(
-                padding: EdgeInsets.all(24),
+                padding: EdgeInsets.all(Space.x24),
                 child: Text('完成画像を開けませんでした'),
               );
             }
@@ -901,8 +942,8 @@ class _ChatImageState extends State<_ChatImage> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 160,
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(Corner.x12),
     child: FutureBuilder<Uint8List>(
       future: _thumbnail,
       builder: (context, snapshot) => snapshot.hasData
@@ -910,17 +951,23 @@ class _ChatImageState extends State<_ChatImage> {
               onTap: _open,
               child: Image.memory(
                 snapshot.data!,
-                fit: BoxFit.cover,
+                fit: BoxFit.fitWidth,
                 semanticLabel: '完成した画像',
               ),
             )
-          : Center(
-              child: snapshot.hasError
-                  ? const Icon(Icons.broken_image_outlined)
-                  : const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+          : ColoredBox(
+              color: context.colors.surface,
+              child: SizedBox(
+                height: 240,
+                child: Center(
+                  child: snapshot.hasError
+                      ? const Icon(Icons.broken_image_outlined)
+                      : const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                ),
+              ),
             ),
     ),
   );

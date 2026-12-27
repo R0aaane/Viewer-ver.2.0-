@@ -12,16 +12,16 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app/design_tokens.dart';
 import '../models/mediaItem.dart';
 import '../models/metadata_settings.dart';
 import '../models/reading_progress.dart';
 import '../models/tag.dart';
 import '../widgets/gallery_tag_picker.dart';
+import '../widgets/pressable_card.dart';
 import '../widgets/hitomi_search_controls.dart';
 import '../scene/generated_gallery_page.dart';
-import '../scene/widgets/inspector_pane.dart';
 import '../scene/widgets/pdf_range_bookmarks.dart';
-import '../scene/widgets/reading_resume_card.dart';
 import '../repository/mediaRepository.dart';
 import '../services/app_settings_service.dart';
 import '../services/item_name_service.dart';
@@ -38,32 +38,26 @@ import 'web_deferred_prefetch.dart';
 import 'web_top_entries.dart';
 import 'web_url_import_sheet.dart';
 import 'web_url_import_tracker.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
+import '../widgets/reader_controls.dart';
 
 final _webPerformance = WebPerformancePolicy.fromUserAgent(
   html.window.navigator.userAgent,
 );
 
-enum _WebMediaFilter {
-  pdf('PDF');
-
-  final String label;
-  const _WebMediaFilter(this.label);
-}
-
-enum _WebRemoteSurface { home, browse, hitomiSearch }
+enum _WebRemoteSurface { home, browse, hitomiSearch, menu }
 
 enum _WebBrowserDisplayMode {
-  list(label: 'リスト', compactLabel: '一覧', icon: Icons.view_agenda_outlined),
-  tile(label: 'タイル', compactLabel: '1枚', icon: Icons.crop_portrait_rounded),
-  threeUp(label: '3列', compactLabel: '3列', icon: Icons.grid_view_rounded);
+  covers(label: '大きな表紙', icon: Icons.grid_view_outlined),
+  threeUp(label: '3列', icon: Icons.view_module_outlined),
+  tile(label: 'リスト', icon: Icons.view_agenda_outlined);
 
   final String label;
-  final String compactLabel;
   final IconData icon;
 
   const _WebBrowserDisplayMode({
     required this.label,
-    required this.compactLabel,
     required this.icon,
   });
 }
@@ -310,8 +304,8 @@ class _WebGamepadNavigationShellState
             widget.child,
             if (_connected)
               Positioned(
-                right: 12,
-                bottom: 12,
+                right: Space.x12,
+                bottom: Space.x12,
                 child: IgnorePointer(child: _buildGamepadGuide(context)),
               ),
           ],
@@ -325,13 +319,13 @@ class _WebGamepadNavigationShellState
     return Material(
       color: scheme.surfaceContainerHigh,
       elevation: 8,
-      shadowColor: Colors.black54,
-      borderRadius: BorderRadius.circular(10),
+      shadowColor: Scrim.bg,
+      borderRadius: BorderRadius.circular(Corner.x8),
       child: Container(
         constraints: const BoxConstraints(maxWidth: 310),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: Space.x12, vertical: Space.x8),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(Corner.x8),
           border: Border.all(color: scheme.outlineVariant),
         ),
         child: Row(
@@ -342,19 +336,19 @@ class _WebGamepadNavigationShellState
               height: 28,
               decoration: BoxDecoration(
                 color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(Corner.x8),
               ),
               child: Icon(
                 Icons.sports_esports_rounded,
-                size: 17,
+                size: IconSize.x16,
                 color: scheme.onPrimaryContainer,
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: Space.x8),
             Flexible(
               child: Wrap(
-                spacing: 6,
-                runSpacing: 4,
+                spacing: Space.x8,
+                runSpacing: Space.x4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
                   Text(
@@ -384,10 +378,10 @@ class _WebGamepadNavigationShellState
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(Corner.x4),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: Space.x4, vertical: Space.x4),
         child: Text(
           '$input $action',
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -401,7 +395,7 @@ class _WebGamepadNavigationShellState
 
 const String _fallbackWebViewerVersion = String.fromEnvironment(
   'PDF_VIEWER_APP_VERSION',
-  defaultValue: '1.0.266+276',
+  defaultValue: '1.0.267+277',
 );
 
 class WebRemoteViewerPage extends StatefulWidget {
@@ -427,7 +421,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   late final TextEditingController _apiController;
   late final TextEditingController _tokenController;
   late final TextEditingController _searchController;
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
   Object? _homeSectionsCacheKey;
   List<_WebHomeSectionData> _homeSectionsCache = const [];
   final Map<TagCategory, Tag> _browserTagFilters = {};
@@ -465,10 +458,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   String? _statusMessage;
   String? _errorMessage;
   String? _homeErrorMessage;
-  _WebMediaFilter _filter = _WebMediaFilter.pdf;
   _WebRemoteSurface _surface = _WebRemoteSurface.home;
   _WebBrowserSortMode _browserSortMode = _WebBrowserSortMode.newest;
-  _WebBrowserDisplayMode _browserDisplayMode = _WebBrowserDisplayMode.tile;
+  _WebBrowserDisplayMode _browserDisplayMode = _WebBrowserDisplayMode.covers;
+  bool _browserSearchOpen = false;
   int _homeRatingShelfRating = 5;
   _WebHomeMyListKind _homeMyListKind = _WebHomeMyListKind.favorites;
   int _homeMyListShuffleSeed = Random().nextInt(1 << 30);
@@ -995,7 +988,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         });
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
         return;
       }
       setState(() {
@@ -1269,7 +1262,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     } catch (error) {
       if (!mounted || client != _client || folderRaw != _selectedFolderRaw) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('タグ候補を読み込めませんでした。再度お試しください。\n$error')),
+        errorSnackBar('タグ候補を読み込めませんでした。再度お試しください。\n$error'),
       );
     } finally {
       if (mounted) setState(() => _browserTagsLoading = false);
@@ -1286,10 +1279,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     final context = _pathContext(raw);
     final name = context.basename(raw);
     return name.isEmpty ? raw : name;
-  }
-
-  int _browserGridColumnCount(double width) {
-    return 3;
   }
 
   int _browserTotalPages(int entryCount) {
@@ -1345,93 +1334,49 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     required int currentPage,
     required int totalPages,
   }) {
-    final compact = MediaQuery.of(context).size.width < 720;
-    final items = _browserPagerItems(currentPage, totalPages);
-
     Widget pageButton(int page) {
       final selected = page == currentPage;
-      final onPressed = selected
-          ? null
-          : () => _loadEntriesPage(page, sameList: true);
-      if (selected) {
-        return FilledButton(
-          onPressed: onPressed,
-          style: FilledButton.styleFrom(
-            minimumSize: Size(compact ? 34 : 40, compact ? 34 : 40),
-            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
+      return Semantics(
+        selected: selected,
+        child: TextButton(
+          onPressed: selected
+              ? null
+              : () => _loadEntriesPage(page, sameList: true),
+          style: TextButton.styleFrom(
+            foregroundColor: context.colors.text,
+            backgroundColor: selected ? context.colors.selected : null,
+            disabledForegroundColor: context.colors.primaryText,
           ),
           child: Text('$page'),
-        );
-      }
-      return OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          minimumSize: Size(compact ? 34 : 40, compact ? 34 : 40),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
         ),
-        child: Text('$page'),
       );
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 12,
-          vertical: compact ? 10 : 12,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: Space.x4,
+      runSpacing: Space.x4,
+      children: <Widget>[
+        IconButton(
+          tooltip: '前のページ',
+          onPressed: currentPage > 1
+              ? () => _loadEntriesPage(currentPage - 1, sameList: true)
+              : null,
+          icon: const Icon(Icons.chevron_left),
         ),
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: compact ? 6 : 8,
-          runSpacing: compact ? 6 : 8,
-          children: <Widget>[
-            OutlinedButton.icon(
-              onPressed: currentPage > 1
-                  ? () => _loadEntriesPage(currentPage - 1, sameList: true)
-                  : null,
-              icon: const Icon(Icons.chevron_left),
-              label: const Text('前'),
-            ),
-            for (final item in items)
-              item == null
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Text(
-                        '...',
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.72),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    )
-                  : pageButton(item),
-            OutlinedButton.icon(
-              onPressed: currentPage < totalPages
-                  ? () => _loadEntriesPage(currentPage + 1, sameList: true)
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-              label: const Text('次'),
-            ),
-            const SizedBox(height: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.05),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Text(
-                'Web ビューアー版: $_webViewerVersion',
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
+        for (final item in _browserPagerItems(currentPage, totalPages))
+          item == null
+              ? Text('…', style: TextStyle(color: context.colors.textSub))
+              : pageButton(item),
+        IconButton(
+          tooltip: '次のページ',
+          onPressed: currentPage < totalPages
+              ? () => _loadEntriesPage(currentPage + 1, sameList: true)
+              : null,
+          icon: const Icon(Icons.chevron_right),
         ),
-      ),
+      ],
     );
   }
 
@@ -1653,7 +1598,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   void _setBrowserDisplayMode(_WebBrowserDisplayMode mode) {
-    if (mode == _WebBrowserDisplayMode.list || _browserDisplayMode == mode) {
+    if (_browserDisplayMode == mode) {
       return;
     }
     setState(() {
@@ -1662,7 +1607,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Future<void> _selectFolder(String folderRaw) async {
-    _scaffoldKey.currentState?.closeDrawer();
     final libraryRootRaw = _libraryRoot?.raw;
     if (libraryRootRaw != null && !_isPathWithin(folderRaw, libraryRootRaw)) {
       return;
@@ -1686,11 +1630,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       MaterialPageRoute<void>(
         builder: (pageContext) => _WebGamepadNavigationShell(
           child: Scaffold(
-            appBar: AppBar(title: Text(_entryDisplayTitle(entry))),
             body: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: WebMediaDetailView(
+              top: false,
+              child: WebMediaDetailView(
+                  onClose: () => Navigator.of(pageContext).maybePop(),
                   client: client,
                   entry: entry,
                   isFavorite: _isFavoriteEntry(entry),
@@ -1709,9 +1652,8 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                   onRenameRequested: (name) => _renameEntry(entry, name),
                   onDeleteRequested: () => _deleteEntry(entry),
                   onOpenPdfViewerPage: allowOpenPdfViewer && entry.isPdf
-                      ? () => _openPdfViewerPage(entry)
+                      ? (page) => _openPdfViewerPage(entry, initialPage: page)
                       : null,
-                ),
               ),
             ),
           ),
@@ -2032,7 +1974,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
 
   Widget _buildUrlImportProgress() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.pageMargin,
+        vertical: Space.x8,
+      ),
       child: ValueListenableBuilder(
         valueListenable: _urlImportProgress,
         builder: (context, status, _) => Column(
@@ -2040,7 +1985,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Text(status?.progressText ?? _statusMessage ?? '取り込み中'),
-            const SizedBox(height: 6),
+            const SizedBox(height: Space.x8),
             LinearProgressIndicator(value: status?.fraction),
           ],
         ),
@@ -2121,7 +2066,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       });
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(errorSnackBar(error.toString()));
       return null;
     } finally {
       if (mounted) {
@@ -2223,6 +2168,7 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
             child: const Text('キャンセル'),
           ),
           FilledButton(
+            style: dangerButtonStyle(context),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('完全に削除'),
           ),
@@ -2406,82 +2352,171 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Widget _buildHitomiSearchPane() {
-    return LayoutBuilder(
-      builder: (context, constraints) => Column(
-        children: <Widget>[
-          if (constraints.maxWidth < 720) ...<Widget>[
-            _buildHitomiSearchField(),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Expanded(child: _buildHitomiOrderingDropdown()),
-                const SizedBox(width: 8),
-                SizedBox(
-                  height: 48,
-                  child: FilledButton.icon(
-                    onPressed: _hitomiSearching ? null : _runHitomiSearch,
-                    icon: const Icon(Icons.search),
-                    label: const Text('検索'),
+    final busy = _actionBusy || _hitomiImporting;
+    final selected = _hitomiSelectedResults.length;
+    final searchButton = _hitomiSearching ? null : _runHitomiSearch;
+    // Once works are chosen, importing them is the main action.
+    final search = selected == 0
+        ? FilledButton.icon(
+            onPressed: searchButton,
+            icon: const Icon(Icons.search),
+            label: const Text('検索'),
+          )
+        : OutlinedButton.icon(
+            onPressed: searchButton,
+            icon: const Icon(Icons.search),
+            label: const Text('検索'),
+          );
+    final error = _hitomiSearchErrorMessage;
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final insets = context.pageInsets(constraints.maxWidth);
+              final width = max(0.0, constraints.maxWidth - insets.horizontal);
+              final phone = constraints.maxWidth < Breakpoint.medium;
+              return CustomScrollView(
+                key: ValueKey<int>(_hitomiSearchPage),
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      insets.left,
+                      Space.x8,
+                      insets.right,
+                      Space.x8,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (phone) ...<Widget>[
+                            _buildHitomiSearchField(),
+                            const SizedBox(height: Space.x8),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: <Widget>[
+                                Expanded(child: _buildHitomiOrderingDropdown()),
+                                const SizedBox(width: Space.x8),
+                                search,
+                              ],
+                            ),
+                          ] else
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: <Widget>[
+                                Expanded(child: _buildHitomiSearchField()),
+                                const SizedBox(width: Space.x8),
+                                SizedBox(
+                                  width: 190,
+                                  child: _buildHitomiOrderingDropdown(),
+                                ),
+                                const SizedBox(width: Space.x8),
+                                search,
+                              ],
+                            ),
+                          if (_hitomiSearching)
+                            const Padding(
+                              padding: EdgeInsets.only(top: Space.x8),
+                              child: LinearProgressIndicator(),
+                            ),
+                          if (_hitomiSearchResults.isNotEmpty) ...[
+                            const SizedBox(height: Space.x8),
+                            HitomiSearchPager(
+                              page: _hitomiSearchPage,
+                              pageSize: _browserPageSize,
+                              itemCount: _hitomiSearchResults.length,
+                              total: _hitomiSearchTotal,
+                              onPageChanged: _hitomiSearching
+                                  ? null
+                                  : _loadHitomiSearchPage,
+                            ),
+                            if (error != null)
+                              Text(
+                                error,
+                                style: TextStyle(color: context.colors.danger),
+                              ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: busy ? null : _selectNewHitomiResults,
+                                child: const Text('このページの未取り込みを選択'),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ] else
-            Row(
-              children: <Widget>[
-                Expanded(child: _buildHitomiSearchField()),
-                const SizedBox(width: 8),
-                SizedBox(width: 190, child: _buildHitomiOrderingDropdown()),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: _hitomiSearching ? null : _runHitomiSearch,
-                  icon: const Icon(Icons.search),
-                  label: const Text('検索'),
-                ),
-              ],
-            ),
-          if (_hitomiSearching)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: LinearProgressIndicator(),
-            ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton.icon(
-                onPressed: _actionBusy || _hitomiImporting ||
-                    _hitomiSelectedResults.isEmpty ||
-                    _urlImportTargetFolderRaw() == null
-                    ? null
-                    : () => _importHitomiResults(_hitomiSelectedResults.values.toList()),
-                icon: const Icon(Icons.download_outlined),
-                label: Text('${_hitomiSelectedResults.length}件を一括取り込み'),
-              ),
-              TextButton(
-                onPressed: _actionBusy || _hitomiImporting || _hitomiSearchResults.isEmpty
-                    ? null : () => setState(() {
-                        for (final result in _hitomiSearchResults) {
-                          if (!_hitomiImportedIds.contains(result.galleryId)) {
-                            _hitomiSelectedResults[result.galleryId] = result;
-                          }
-                        }
-                      }),
-                child: const Text('このページの未取り込みを選択'),
-              ),
-              TextButton(
-                onPressed: _actionBusy || _hitomiImporting || _hitomiSelectedResults.isEmpty
-                    ? null : () => setState(_hitomiSelectedResults.clear),
-                child: const Text('選択解除'),
-              ),
-            ],
+                  if (_hitomiSearchResults.isEmpty)
+                    SliverToBoxAdapter(child: _buildHitomiSearchMessage())
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        insets.left,
+                        0,
+                        insets.right,
+                        insets.bottom,
+                      ),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: CoverTile.gridDelegate(
+                          context,
+                          width,
+                          footer: minTarget,
+                        ),
+                        itemCount: _hitomiSearchResults.length,
+                        itemBuilder: (_, index) =>
+                            _buildHitomiResultCard(_hitomiSearchResults[index]),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 8),
-          Expanded(child: _buildHitomiSearchResults()),
-        ],
-      ),
+        ),
+        if (selected > 0)
+          Material(
+            color: context.colors.surface,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: context.pageMargin,
+                vertical: Space.x12,
+              ),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(_hitomiSelectedResults.clear),
+                    child: const Text('選択解除'),
+                  ),
+                  const SizedBox(width: Space.x8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: busy || _urlImportTargetFolderRaw() == null
+                          ? null
+                          : () => _importHitomiResults(
+                              _hitomiSelectedResults.values.toList(),
+                            ),
+                      icon: const Icon(Icons.download_outlined),
+                      label: Text('$selected件を一括取り込み'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
+
+  void _selectNewHitomiResults() => setState(() {
+    for (final result in _hitomiSearchResults) {
+      if (!_hitomiImportedIds.contains(result.galleryId)) {
+        _hitomiSelectedResults[result.galleryId] = result;
+      }
+    }
+  });
 
   Widget _buildHitomiSearchField() {
     return HitomiSearchField<String>(
@@ -2519,13 +2554,13 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       valueListenable: _hitomiSearchController,
       builder: (context, value, child) {
         final selectedOrdering = _selectedHitomiOrderingQuery();
-        return DropdownButtonFormField<String>(
+        return LabeledField(label: '並び順', child: DropdownButtonFormField<String>(
           key: ValueKey<String>(selectedOrdering),
           initialValue: selectedOrdering,
           isExpanded: true,
-          style: const TextStyle(color: Color(0xFFE8E8EA)),
+          style: TextStyle(color: context.colors.text),
           decoration: const InputDecoration(
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            contentPadding: EdgeInsets.symmetric(horizontal: Space.x12, vertical: Space.x12),
           ),
           items: const <DropdownMenuItem<String>>[
             DropdownMenuItem<String>(
@@ -2561,136 +2596,108 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
             if (query == null) return;
             setState(() => _setHitomiOrderingQuery(query));
           },
-        );
+        ));
       },
     );
   }
 
-  Widget _buildHitomiSearchResults() {
-    final error = _hitomiSearchErrorMessage;
-    if (_hitomiSearchResults.isEmpty) {
-      if (_hitomiSearching) {
-        return _buildCenteredMessage(Icons.search, '検索結果を読み込み中…');
-      }
-      if (error != null) {
-        return _buildCenteredMessage(Icons.error_outline, error);
-      }
-      return _buildCenteredMessage(
-        Icons.search,
-        _hitomiSubmittedQuery.isEmpty
-            ? '検索タグを入力してください。'
-            : '条件に一致する作品がありませんでした。',
-      );
+  Widget _buildHitomiSearchMessage() {
+    if (_hitomiSearching) {
+      return _buildCenteredMessage(Icons.search, '検索結果を読み込み中…');
     }
+    if (_hitomiSearchErrorMessage case final error?) {
+      return _buildCenteredMessage(Icons.error_outline, error);
+    }
+    return _buildCenteredMessage(
+      Icons.search,
+      _hitomiSubmittedQuery.isEmpty
+          ? '検索タグを入力してください。'
+          : '条件に一致する作品がありませんでした。',
+    );
+  }
+
+  Widget _buildHitomiResultCard(WebHitomiSearchResult result) {
+    final id = result.galleryId;
+    final imported = _hitomiImportedIds.contains(id);
+    final busy = _actionBusy || _hitomiImporting;
+    final selected = _hitomiSelectedResults.containsKey(id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HitomiSearchPager(
-          page: _hitomiSearchPage,
-          pageSize: _browserPageSize,
-          itemCount: _hitomiSearchResults.length,
-          total: _hitomiSearchTotal,
-          onPageChanged: _hitomiSearching ? null : _loadHitomiSearchPage,
-        ),
-        if (error != null)
-          Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         Expanded(
-          child: ListView.separated(
-            key: ValueKey<int>(_hitomiSearchPage),
-            itemCount: _hitomiSearchResults.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (_, index) => _buildHitomiResultCard(_hitomiSearchResults[index]),
+          child: CoverTile(
+            cover: _HitomiThumbnail(
+              key: ValueKey<int>(id),
+              client: _client,
+              galleryId: id,
+            ),
+            title: result.title,
+            subtitle: _hitomiResultSubtitle(result),
+            checked: imported ? null : selected,
+            semanticLabel: imported ? null : '選択',
+            onTap: imported || busy
+                ? null
+                : () => setState(() {
+                    if (selected) {
+                      _hitomiSelectedResults.remove(id);
+                    } else {
+                      _hitomiSelectedResults[id] = result;
+                    }
+                  }),
+          ),
+        ),
+        SizedBox(
+          height: minTarget,
+          child: Row(
+            children: [
+              Expanded(
+                child: imported
+                    ? Row(
+                        children: [
+                          Icon(
+                            Icons.check,
+                            size: IconSize.x20,
+                            color: context.colors.success,
+                          ),
+                          const SizedBox(width: Space.x4),
+                          Flexible(
+                            child: Text(
+                              '取り込み済み',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.labelMedium?.copyWith(
+                                color: context.colors.success,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.x4,
+                          ),
+                        ),
+                        onPressed: _urlImportTargetFolderRaw() == null || busy
+                            ? null
+                            : () => _importHitomiResults([result]),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('取り込み'),
+                        ),
+                      ),
+              ),
+              _buildHitomiResultMenu(result),
+            ],
           ),
         ),
       ],
     );
   }
 
-  Widget _buildHitomiResultCard(WebHitomiSearchResult result) {
-    final imported = _hitomiImportedIds.contains(result.galleryId);
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Checkbox(
-              value: _hitomiSelectedResults.containsKey(result.galleryId),
-              semanticLabel: '${result.title}を選択',
-              onChanged: imported || _actionBusy || _hitomiImporting ? null : (selected) {
-                setState(() {
-                  if (selected == true) {
-                    _hitomiSelectedResults[result.galleryId] = result;
-                  } else {
-                    _hitomiSelectedResults.remove(result.galleryId);
-                  }
-                });
-              },
-            ),
-            _buildHitomiThumbnail(result),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    result.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _hitomiResultSubtitle(result),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildHitomiTagWrap(result),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: <Widget>[
-                      TextButton.icon(
-                        onPressed: () =>
-                            html.window.open(result.galleryUrl, '_blank'),
-                        icon: const Icon(Icons.open_in_new),
-                        label: const Text('開く'),
-                      ),
-                      TextButton.icon(
-                        onPressed:
-                            _urlImportTargetFolderRaw() == null || _actionBusy || _hitomiImporting || imported
-                            ? null
-                            : () => _importHitomiResults([result]),
-                        icon: Icon(imported ? Icons.check_circle : Icons.download_outlined),
-                        label: Text(imported ? '取り込み済み' : '取り込み'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHitomiThumbnail(WebHitomiSearchResult result) {
-    return _HitomiThumbnail(
-      key: ValueKey<int>(result.galleryId),
-      client: _client,
-      galleryId: result.galleryId,
-    );
-  }
-
-  Widget _buildHitomiTagWrap(WebHitomiSearchResult result) {
+  /// The work's own page, and its tags as further search terms.
+  Widget _buildHitomiResultMenu(WebHitomiSearchResult result) {
     final tags = <({String prefix, String value})>[
       for (final value in result.artists.take(2))
         (prefix: 'artist', value: value),
@@ -2702,20 +2709,34 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
         (prefix: 'character', value: value),
       for (final value in result.tags.take(8)) (prefix: 'tag', value: value),
     ];
-    if (tags.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      children: <Widget>[
+    return PopupMenuButton<VoidCallback>(
+      tooltip: '作品ページとタグ',
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (action) => action(),
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: () => html.window.open(result.galleryUrl, '_blank'),
+          child: const Row(
+            children: [
+              Icon(Icons.open_in_new),
+              SizedBox(width: Space.x12),
+              Expanded(child: Text('作品ページを開く')),
+            ],
+          ),
+        ),
+        if (tags.isNotEmpty) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            enabled: false,
+            child: Text('検索条件に加える', style: context.text.bodySmall),
+          ),
+        ],
         for (final tag in tags)
-          ActionChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(tag.value, overflow: TextOverflow.ellipsis),
-            onPressed: () => _appendHitomiSearchTerm(
+          PopupMenuItem(
+            value: () => _appendHitomiSearchTerm(
               '${tag.prefix}:${_hitomiTerm(tag.value)}',
             ),
+            child: Text('${tag.prefix}: ${tag.value}'),
           ),
       ],
     );
@@ -2745,12 +2766,12 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   Widget _buildCenteredMessage(IconData icon, String message) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.x24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(icon, size: 40),
-            const SizedBox(height: 12),
+            Icon(icon, size: IconSize.x24),
+            const SizedBox(height: Space.x12),
             Text(message, textAlign: TextAlign.center),
           ],
         ),
@@ -2758,29 +2779,40 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     );
   }
 
+  static const _surfaces = <({IconData icon, IconData selectedIcon, String label})>[
+    (icon: Icons.home_outlined, selectedIcon: Icons.home, label: 'ホーム'),
+    (
+      icon: Icons.picture_as_pdf_outlined,
+      selectedIcon: Icons.picture_as_pdf,
+      label: 'PDF一覧',
+    ),
+    (
+      icon: Icons.travel_explore_outlined,
+      selectedIcon: Icons.travel_explore,
+      label: '検索ページ',
+    ),
+    (icon: Icons.menu, selectedIcon: Icons.menu, label: 'メニュー'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return _WebGamepadNavigationShell(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final showSidebar = constraints.maxWidth >= 980;
-          final splitView = constraints.maxWidth >= 1180;
-          final compactScreen = constraints.maxWidth < 720;
+          final width = constraints.maxWidth;
+          final showSidebar = width >= Breakpoint.xlarge;
+          final showTabs = width < Breakpoint.medium;
+          final splitView = showSidebar;
           final canImportUrl =
               _canAccessUrlImport &&
               !_isConnecting &&
               !_isLoading &&
               !_actionBusy;
           final keyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
-          final contentPadding = EdgeInsets.fromLTRB(
-            compactScreen ? 10 : 16,
-            compactScreen ? 10 : 16,
-            compactScreen ? 10 : 16,
-            keyboardVisible ? 10 : 16,
-          );
           final mainContent = switch (_surface) {
             _WebRemoteSurface.home => _buildHomePane(),
             _WebRemoteSurface.hitomiSearch => _buildHitomiSearchPane(),
+            _WebRemoteSurface.menu => _buildMenuPane(canImportUrl),
             _WebRemoteSurface.browse => Row(
               children: [
                 Expanded(child: _buildBrowserPane(splitView)),
@@ -2789,16 +2821,10 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
                     _selectedEntry != null &&
                     !_selectedEntry!.isFolder &&
                     _client != null) ...[
-                  const SizedBox(width: 12),
                   const VerticalDivider(width: 1),
                   SizedBox(
-                    width: 340,
-                    child: InspectorPane(
-                      title: '作品詳細',
-                      onClose: () =>
-                          setState(() => _showBrowserInspector = false),
-                      child: _buildDetailPane(),
-                    ),
+                    width: Pane.detail,
+                    child: _buildDetailPane(),
                   ),
                 ],
               ],
@@ -2806,117 +2832,58 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           };
 
           return Scaffold(
-            key: _scaffoldKey,
             resizeToAvoidBottomInset: true,
-            appBar: AppBar(
-              title: Text(
-                _surface == _WebRemoteSurface.hitomiSearch
-                    ? '検索ページ'
-                    : 'Web メディアビューア',
-              ),
-              leading: showSidebar
-                  ? null
-                  : Builder(
-                      builder: (context) => IconButton(
-                        icon: const Icon(Icons.menu),
-                        onPressed: () => Scaffold.of(context).openDrawer(),
-                      ),
-                    ),
-              actions: <Widget>[
-                if (_surface == _WebRemoteSurface.browse && _bulkSelectionMode)
-                  IconButton(
-                    tooltip: '${_bulkSelectedEntries.length}件を削除',
-                    onPressed: _bulkSelectedEntries.isEmpty || _actionBusy
-                        ? null
-                        : _deleteSelectedEntries,
-                    icon: const Icon(Icons.delete_outline),
-                  ),
-                if (_surface == _WebRemoteSurface.browse)
-                  IconButton(
-                    tooltip: _bulkSelectionMode ? '選択を終了' : '複数選択',
-                    onPressed: _actionBusy ? null : _toggleBulkSelectionMode,
-                    icon: Icon(
-                      _bulkSelectionMode
-                          ? Icons.check_box
-                          : Icons.check_box_outline_blank,
-                    ),
-                  ),
-                if (_client != null && _surface == _WebRemoteSurface.home)
-                  IconButton(
-                    tooltip: '生成画像',
-                    icon: const Icon(Icons.collections_outlined),
-                    onPressed: _openGeneratedGallery,
-                  ),
-                IconButton(
-                  tooltip: 'タグ管理',
-                  onPressed: _client == null || _actionBusy
-                      ? null
-                      : _openTagManagement,
-                  icon: const Icon(Icons.sell_outlined),
-                ),
-                IconButton(
-                  tooltip: 'URL取り込み',
-                  onPressed: canImportUrl ? _importUrlToCurrentFolder : null,
-                  icon: const Icon(Icons.download_outlined),
-                ),
-                if (_isConnecting || _isLoading || _actionBusy)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: Center(
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            bottomNavigationBar: compactScreen && !keyboardVisible
+            appBar: _buildAppBar(canImportUrl),
+            bottomNavigationBar: showTabs && !keyboardVisible
                 ? NavigationBar(
                     selectedIndex: _surface.index,
                     onDestinationSelected: (index) =>
                         _selectSurface(_WebRemoteSurface.values[index]),
-                    destinations: const [
-                      NavigationDestination(
-                        icon: Icon(Icons.home_outlined),
-                        label: 'ホーム',
-                      ),
-                      NavigationDestination(
-                        icon: Icon(Icons.picture_as_pdf_outlined),
-                        label: 'PDF一覧',
-                      ),
-                      NavigationDestination(
-                        icon: Icon(Icons.travel_explore_outlined),
-                        label: '検索ページ',
-                      ),
+                    destinations: [
+                      for (final surface in _surfaces)
+                        NavigationDestination(
+                          icon: Icon(surface.icon),
+                          selectedIcon: Icon(surface.selectedIcon),
+                          label: surface.label,
+                        ),
                     ],
                   )
                 : null,
-            drawer: showSidebar
-                ? null
-                : Drawer(child: RepaintBoundary(child: _buildSidebar())),
             body: SafeArea(
               child: Row(
                 children: <Widget>[
                   if (showSidebar)
                     SizedBox(
-                      width: 320,
-                      child: RepaintBoundary(child: _buildSidebar()),
+                      width: Pane.sidebar,
+                      child: RepaintBoundary(
+                        child: _buildSidebar(canImportUrl),
+                      ),
+                    )
+                  else if (!showTabs)
+                    NavigationRail(
+                      scrollable: true,
+                      selectedIndex: _surface.index,
+                      onDestinationSelected: (index) =>
+                          _selectSurface(_WebRemoteSurface.values[index]),
+                      destinations: [
+                        for (final surface in _surfaces)
+                          NavigationRailDestination(
+                            icon: Icon(surface.icon),
+                            selectedIcon: Icon(surface.selectedIcon),
+                            label: Text(surface.label),
+                          ),
+                      ],
                     ),
-                  if (showSidebar) const VerticalDivider(width: 1),
+                  if (!showTabs) const VerticalDivider(width: 1),
                   Expanded(
                     child: RepaintBoundary(
-                      child: Padding(
-                        padding: contentPadding,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            if (_urlImportTracker != null)
-                              _buildUrlImportProgress(),
-                            Flexible(child: mainContent),
-                          ],
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (_urlImportTracker != null)
+                            _buildUrlImportProgress(),
+                          Flexible(child: mainContent),
+                        ],
                       ),
                     ),
                   ),
@@ -2929,25 +2896,174 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     );
   }
 
-  void _openGeneratedGallery() {
+  PreferredSizeWidget _buildAppBar(bool canImportUrl) {
+    final browsing = _surface == _WebRemoteSurface.browse;
+    final bar = AppBar(
+      toolbarHeight: 64,
+      titleSpacing: context.pageMargin,
+      title: Builder(
+        builder: (context) => Text(
+          _surfaces[_surface.index].label,
+          style: context.text.titleLarge,
+        ),
+      ),
+      actions: <Widget>[
+        if (_isConnecting || _isLoading || _actionBusy)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: Space.x8),
+            child: Center(
+              child: SizedBox.square(
+                dimension: IconSize.x20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  semanticsLabel: '処理中',
+                ),
+              ),
+            ),
+          ),
+        if (_surface == _WebRemoteSurface.home) ...[
+          IconButton(
+            tooltip: 'ライブラリを検索',
+            onPressed: _client == null ? null : _openLibrarySearch,
+            icon: const Icon(Icons.search),
+          ),
+          IconButton(
+            tooltip: 'URL取り込み',
+            onPressed: canImportUrl ? _importUrlToCurrentFolder : null,
+            icon: const Icon(Icons.download_outlined),
+          ),
+        ],
+        if (browsing && _bulkSelectionMode)
+          IconButton(
+            tooltip: '${_bulkSelectedEntries.length}件を削除',
+            color: context.colors.danger,
+            onPressed: _bulkSelectedEntries.isEmpty || _actionBusy
+                ? null
+                : _deleteSelectedEntries,
+            icon: const Icon(Icons.delete_outline),
+          ),
+        if (browsing) ...[
+          if (!_bulkSelectionMode)
+            IconButton(
+              tooltip: _browserSearchVisible ? '検索を閉じる' : 'ライブラリを検索',
+              isSelected: _browserSearchVisible,
+              onPressed: _toggleBrowserSearch,
+              icon: const Icon(Icons.search),
+              selectedIcon: const Icon(Icons.search_off),
+            ),
+          IconButton(
+            tooltip: _bulkSelectionMode ? '選択を終了' : '複数選択',
+            isSelected: _bulkSelectionMode,
+            onPressed: _actionBusy ? null : _toggleBulkSelectionMode,
+            icon: Icon(_bulkSelectionMode ? Icons.close : Icons.checklist),
+          ),
+          if (!_bulkSelectionMode) _buildBrowserMenu(),
+        ],
+        const SizedBox(width: Space.x4),
+      ],
+    );
+    // The cover at the top of the home screen continues up into the bar.
+    return _surface == _WebRemoteSurface.home && _homeResume != null
+        ? PreferredSize(
+            preferredSize: bar.preferredSize,
+            child: ReaderTheme(child: bar),
+          )
+        : bar;
+  }
+
+  _WebHomeResumeData? get _homeResume =>
+      _client == null ? null : _buildHomeResumeData(_homeEntries);
+
+  bool get _browserSearchVisible =>
+      _browserSearchOpen ||
+      _searchController.text.trim().isNotEmpty ||
+      _browserTagFilters.isNotEmpty;
+
+  /// Closing also drops the conditions, so no hidden filter stays behind.
+  void _toggleBrowserSearch() {
+    final close = _browserSearchVisible;
+    final filtered =
+        _searchController.text.trim().isNotEmpty ||
+        _browserTagFilters.isNotEmpty;
+    setState(() {
+      _browserSearchOpen = !close;
+      if (close) {
+        _searchController.clear();
+        _browserTagFilters.clear();
+      }
+    });
+    if (close && filtered) unawaited(_loadEntries());
+  }
+
+  void _openLibrarySearch() {
+    setState(() => _browserSearchOpen = true);
+    _selectSurface(_WebRemoteSurface.browse);
+  }
+
+  Widget _buildBrowserMenu() {
+    final folder = _selectedFolderRaw;
+    final root = _libraryRoot?.raw;
+    final parent = folder == null ? null : _parentFolderWithinLibrary(folder);
+    final actions = <(IconData, String, VoidCallback?)>[
+      if (folder != null && root != null && !_isSamePath(folder, root))
+        (Icons.home_outlined, 'ライブラリ直下', () => _selectFolder(root)),
+      if (parent != null)
+        (Icons.arrow_upward, '親フォルダ', () => _selectFolder(parent)),
+      if (_canAccessUrlImport)
+        (Icons.download_outlined, 'URL取り込み', _importUrlToCurrentFolder),
+      if (_client != null && folder != null)
+        (Icons.auto_fix_high_outlined, 'フォルダを整理', _organizeCurrentFolder),
+      if (_client != null)
+        (Icons.refresh, '再スキャン', _requestRescanCurrentFolder),
+    ];
+    return PopupMenuButton<VoidCallback>(
+      tooltip: '表示とフォルダの操作',
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (action) => action(),
+      itemBuilder: (context) => [
+        for (final mode in _WebBrowserDisplayMode.values)
+          CheckedPopupMenuItem(
+            value: () => _setBrowserDisplayMode(mode),
+            checked: _browserDisplayMode == mode,
+            child: Text(mode.label),
+          ),
+        const PopupMenuDivider(),
+        for (final (icon, label, onPressed) in actions)
+          PopupMenuItem(
+            value: onPressed,
+            enabled: !_actionBusy,
+            child: Row(
+              children: [
+                Icon(icon, color: context.colors.textSub),
+                const SizedBox(width: Space.x12),
+                Expanded(child: Text(label)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _openGeneratedGallery({bool startGeneration = false}) {
     final client = _client;
     if (client == null) return;
-    _scaffoldKey.currentState?.closeDrawer();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GeneratedGalleryPage(
           baseUrl: client.baseUrl,
           token: client.authToken,
+          startGeneration: startGeneration,
         ),
       ),
     );
   }
 
   void _selectSurface(_WebRemoteSurface surface) {
-    _scaffoldKey.currentState?.closeDrawer();
     if (_surface == surface && _browseMyListKind == null) return;
+    // The list is only fetched on demand, so the first visit has to load it.
     final reload =
-        surface == _WebRemoteSurface.browse && _browseMyListKind != null;
+        surface == _WebRemoteSurface.browse &&
+        (_browseMyListKind != null || (_entries.isEmpty && !_isLoading));
     setState(() {
       _surface = surface;
       if (surface == _WebRemoteSurface.home) {
@@ -2960,126 +3076,315 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     if (reload) unawaited(_loadEntries());
   }
 
-  Widget _buildSidebar() {
-    return Container(
-      color: const Color(0xFF101114),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+  Widget _buildSidebar(bool canImportUrl) {
+    final entries = <(IconData, String, VoidCallback?, bool)>[
+      for (final (index, surface) in _surfaces.indexed)
+        if (index != _WebRemoteSurface.menu.index)
+          (
+            _surface.index == index ? surface.selectedIcon : surface.icon,
+            surface.label,
+            () => _selectSurface(_WebRemoteSurface.values[index]),
+            _surface.index == index,
+          ),
+      (
+        Icons.auto_awesome_outlined,
+        '画像生成',
+        _client == null
+            ? null
+            : () => _openGeneratedGallery(startGeneration: true),
+        false,
+      ),
+      (
+        Icons.collections_outlined,
+        '生成画像',
+        _client == null ? null : _openGeneratedGallery,
+        false,
+      ),
+      (
+        Icons.sell_outlined,
+        'タグ管理',
+        _client == null || _actionBusy ? null : _openTagManagement,
+        false,
+      ),
+    ];
+    return Material(
+      color: context.colors.bg,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const Text(
-            'Web 接続',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _apiController,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              labelText: 'API URL',
-              hintText: 'http://192.168.1.10:8000',
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(Space.x12),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.x12,
+                    Space.x8,
+                    Space.x12,
+                    Space.x16,
+                  ),
+                  child: Text('紙魚', style: context.text.titleMedium),
+                ),
+                for (final (icon, label, onTap, selected) in entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Space.x4),
+                    child: ListTile(
+                      selected: selected,
+                      enabled: onTap != null,
+                      leading: Icon(icon),
+                      title: Text(label),
+                      onTap: onTap,
+                    ),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _tokenController,
-            decoration: const InputDecoration(
-              labelText: 'Bearer Token',
-              hintText: 'change-this-token',
-            ),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _isConnecting ? null : _saveAndConnect,
-            icon: const Icon(Icons.link),
-            label: const Text('保存して接続'),
-          ),
-          const SizedBox(height: 12),
-          _buildInfoCard(
-            '接続状態',
-            _errorMessage ??
-                _statusMessage ??
-                'API URL とトークンを設定すると、iPhone などのブラウザから閲覧できます',
-            _errorMessage == null ? Colors.white70 : Colors.red.shade200,
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'フォルダ',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Navigation',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            margin: EdgeInsets.zero,
+          Padding(
+            padding: const EdgeInsets.all(Space.x12),
             child: Column(
-              children: <Widget>[
-                ListTile(
-                  selected: _surface == _WebRemoteSurface.home,
-                  leading: const Icon(Icons.home_outlined),
-                  title: const Text('ホーム'),
-                  subtitle: const Text('新着 / 未読 / よく見る作品'),
-                  onTap: () => _selectSurface(_WebRemoteSurface.home),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: canImportUrl ? _importUrlToCurrentFolder : null,
+                  icon: const Icon(Icons.download_outlined),
+                  label: const Text('URL取り込み'),
                 ),
+                const SizedBox(height: Space.x8),
                 ListTile(
-                  selected: _surface == _WebRemoteSurface.browse,
-                  leading: const Icon(Icons.picture_as_pdf_outlined),
-                  title: const Text('PDF一覧'),
-                  subtitle: const Text('PDF を検索して詳細を確認'),
-                  onTap: () => _selectSurface(_WebRemoteSurface.browse),
-                ),
-                ListTile(
-                  selected: _surface == _WebRemoteSurface.hitomiSearch,
-                  leading: const Icon(Icons.travel_explore_outlined),
-                  title: const Text('検索ページ'),
-                  subtitle: const Text('タグで作品を検索して取り込み'),
-                  onTap: () => _selectSurface(_WebRemoteSurface.hitomiSearch),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.auto_awesome_outlined),
-                  title: const Text('画像生成'),
-                  enabled: _client != null,
-                  onTap: _client == null ? null : _openGeneratedGallery,
+                  selected: _surface == _WebRemoteSurface.menu,
+                  leading: const Icon(Icons.folder_outlined),
+                  title: const Text('フォルダと接続'),
+                  onTap: () => _selectSurface(_WebRemoteSurface.menu),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          const Text(
-            'Library',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMenuPane(bool canImportUrl) {
+    final connected = _client != null;
+    final home = _homeEntries.isEmpty ? null : _home;
+    final total = home?.total ?? 0;
+    final unread = home?.unreadCount ?? 0;
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: EdgeInsets.symmetric(
+          horizontal: max(
+            context.pageMargin,
+            (constraints.maxWidth - Breakpoint.large) / 2,
           ),
-          const SizedBox(height: 8),
-          if (_folders.isEmpty)
-            const Text(
-              '接続後に閲覧可能なフォルダを表示します。',
-              style: TextStyle(color: Colors.white60),
-            ),
-          for (final folder in _folders)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                selected:
-                    _selectedFolderRaw != null &&
-                    _isPathWithin(_selectedFolderRaw!, folder.raw),
-                leading: const Icon(Icons.folder_outlined),
-                title: Text(folder.displayName),
-                subtitle: folder.lastScannedAt == null
-                    ? Text(
-                        folder.raw,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      )
-                    : Text('最終更新 ${_formatDateTime(folder.lastScannedAt)}'),
-                onTap: () => _selectFolder(folder.raw),
+          vertical: Space.x8,
+        ),
+        children: <Widget>[
+          MenuTiles(
+            children: [
+              MenuTile(
+                icon: Icons.download_outlined,
+                label: 'URL取り込み',
+                onTap: canImportUrl ? _importUrlToCurrentFolder : null,
               ),
+              MenuTile(
+                icon: Icons.auto_awesome_outlined,
+                label: '画像生成',
+                onTap: connected
+                    ? () => _openGeneratedGallery(startGeneration: true)
+                    : null,
+              ),
+              MenuTile(
+                icon: Icons.collections_outlined,
+                label: '生成画像',
+                onTap: connected ? _openGeneratedGallery : null,
+              ),
+              MenuTile(
+                icon: Icons.sell_outlined,
+                label: 'タグ管理',
+                onTap: connected && !_actionBusy ? _openTagManagement : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.x24),
+          const SectionTitle('フォルダ'),
+          if (_folders.isEmpty)
+            Text(
+              '接続後に閲覧可能なフォルダを表示します。',
+              style: context.text.bodySmall,
+            )
+          else
+            RowGroup(
+              children: [
+                for (final folder in _folders)
+                  MenuRow(
+                    icon: Icons.folder_outlined,
+                    title: folder.displayName,
+                    subtitle: folder.lastScannedAt == null
+                        ? folder.raw
+                        : '最終更新 ${_formatDateTime(folder.lastScannedAt)}',
+                    trailing:
+                        _selectedFolderRaw != null &&
+                            _isPathWithin(_selectedFolderRaw!, folder.raw)
+                        ? Icon(
+                            Icons.check,
+                            color: context.colors.primaryText,
+                            semanticLabel: '表示中',
+                          )
+                        : null,
+                    onTap: () => _selectFolder(folder.raw),
+                  ),
+              ],
             ),
-          const SizedBox(height: 16),
-          _buildUnsupportedFeaturesCard(),
-          const SizedBox(height: 10),
-          _buildWebViewerVersionCard(),
+          if (home != null) ...[
+            const SizedBox(height: Space.x24),
+            const SectionTitle('ライブラリ'),
+            Wrap(
+              spacing: Space.x32,
+              runSpacing: Space.x12,
+              children: <Widget>[
+                for (final (label, value) in [
+                  ('総PDF数', total),
+                  ('未読', unread),
+                  ('既読', total - unread),
+                  ('7日以内', home.recentCount),
+                ])
+                  MergeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: context.text.bodySmall),
+                        Text('$value', style: context.text.titleLarge),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: Space.x24),
+          const SectionTitle('ライブラリの手入れ'),
+          RowGroup(
+            children: [
+              MenuRow(
+                icon: Icons.auto_fix_high_outlined,
+                title: 'フォルダを整理',
+                subtitle: _selectedFolderRaw == null
+                    ? null
+                    : _folderName(_selectedFolderRaw!),
+                onTap: !connected || _selectedFolderRaw == null || _actionBusy
+                    ? null
+                    : _organizeCurrentFolder,
+              ),
+              MenuRow(
+                icon: Icons.document_scanner_outlined,
+                title: '再スキャン',
+                onTap: !connected || _actionBusy
+                    ? null
+                    : _requestRescanCurrentFolder,
+              ),
+              MenuRow(
+                icon: Icons.refresh,
+                title: 'ホームを更新',
+                onTap: !connected || _homeLoading || _isConnecting || _actionBusy
+                    ? null
+                    : () => _refreshHomeEntries(force: true),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.x24),
+          const SectionTitle('接続'),
+          RowGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(Space.x16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      _errorMessage != null
+                          ? Icons.error_outline
+                          : connected
+                          ? Icons.check_circle_outline
+                          : Icons.info_outline,
+                      color: _errorMessage != null
+                          ? context.colors.danger
+                          : connected
+                          ? context.colors.success
+                          : context.colors.textSub,
+                    ),
+                    const SizedBox(width: Space.x12),
+                    Expanded(
+                      child: Text(
+                        _errorMessage ??
+                            _statusMessage ??
+                            'API URL とトークンを設定すると、iPhone などのブラウザから閲覧できます',
+                        style: TextStyle(
+                          color: _errorMessage == null
+                              ? null
+                              : context.colors.danger,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ExpansionTile(
+                // Open until the first connection succeeds, then out of the way.
+                key: ValueKey(_client == null),
+                initiallyExpanded: _client == null,
+                maintainState: true,
+                tilePadding: const EdgeInsets.symmetric(horizontal: Space.x16),
+                childrenPadding: const EdgeInsets.all(Space.x16),
+                leading: const Icon(Icons.link),
+                title: const Text('接続設定'),
+                children: [
+                  LabeledField(
+                    label: 'API URL',
+                    child: TextField(
+                      controller: _apiController,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                        label: FieldLabel('API URL'),
+                        hintText: 'http://192.168.1.10:8000',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: Space.x24),
+                  LabeledField(
+                    label: 'Bearer Token',
+                    child: TextField(
+                      controller: _tokenController,
+                      decoration: const InputDecoration(
+                        label: FieldLabel('Bearer Token'),
+                        hintText: 'change-this-token',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: Space.x16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _isConnecting ? null : _saveAndConnect,
+                      child: Text(_isConnecting ? '接続中…' : '保存して接続'),
+                    ),
+                  ),
+                ],
+              ),
+              ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: Space.x16),
+                childrenPadding: const EdgeInsets.fromLTRB(
+                  Space.x16,
+                  0,
+                  Space.x16,
+                  Space.x8,
+                ),
+                leading: const Icon(Icons.info_outline),
+                title: const Text('Web の注意点'),
+                subtitle: Text('版 $_webViewerVersion'),
+                children: _buildUnsupportedFeatures(),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.x24),
         ],
       ),
     );
@@ -3158,23 +3463,12 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       section: _WebHomeSectionData(
         title: '評価別',
         subtitle: '選択した評価のPDFを表示します。',
-        icon: Icons.star_rate_rounded,
         entries: ratingEntries.take(12).toList(growable: false),
         emptyMessage: '評価$ratingのPDFはまだありません。',
       ),
       client: _client,
-      trailing: DropdownButton<int>(
-        value: rating,
-        items: const [
-          DropdownMenuItem(value: 5, child: Text('評価5')),
-          DropdownMenuItem(value: 4, child: Text('評価4')),
-          DropdownMenuItem(value: 3, child: Text('評価3')),
-        ],
-        onChanged: (value) {
-          if (value == null || value == _homeRatingShelfRating) return;
-          setState(() => _homeRatingShelfRating = value);
-        },
-      ),
+      isUnread: _isUnreadEntry,
+      trailing: _buildRatingFilter(),
       onOpen: _openPdfFromHome,
     );
   }
@@ -3235,13 +3529,11 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       _WebHomeSectionData(
         title: '新着',
         subtitle: '最近ライブラリに追加された PDF です。',
-        icon: Icons.schedule_outlined,
         entries: recentlyAdded.take(10).toList(growable: false),
       ),
       _WebHomeSectionData(
         title: '最近閲覧',
         subtitle: '最近開いた PDF と閲覧ページを同期表示します。',
-        icon: Icons.history_rounded,
         entries: recentlyViewed.take(10).toList(growable: false),
         activityByStableId: recentActivityById,
         resumeFromActivity: true,
@@ -3249,19 +3541,16 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       _WebHomeSectionData(
         title: 'よく見る作品',
         subtitle: '閲覧回数の多い PDF をまとめています。',
-        icon: Icons.local_fire_department_outlined,
         entries: frequentlyViewed.take(12).toList(growable: false),
       ),
       _WebHomeSectionData(
         title: '少しだけ見た作品',
         subtitle: '少数回だけ開いた PDF です。',
-        icon: Icons.visibility_outlined,
         entries: lightlyViewed.take(12).toList(growable: false),
       ),
       _WebHomeSectionData(
         title: '未読',
         subtitle: 'まだ開いていない PDF です。',
-        icon: Icons.mark_email_unread_outlined,
         entries: unread.take(12).toList(growable: false),
       ),
     ];
@@ -3377,12 +3666,12 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
   }
 
   Widget _buildWebRangeBookmarkShelf(WebRemoteApiClient client) {
-    final compact = MediaQuery.sizeOf(context).width < 720;
+    final compact = MediaQuery.sizeOf(context).width < Breakpoint.medium;
     return PdfRangeBookmarkShelf(
       scope: (client, _homeLoadVersion, _rangeBookmarkShelfRevision),
       load: client.pdfRangeBookmarks.list,
       onOpenList: _openPdfRangeBookmarks,
-      height: compact ? 308 : 332,
+      height: CoverTile.heightOf(context, _WebHomePdfCard.widthOf(compact)),
       itemBuilder: (context, bookmark) => _WebHomePdfCard(
         client: client,
         entry: WebRemoteEntry(
@@ -3434,82 +3723,76 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       listEntries.shuffle(Random(_homeMyListShuffleSeed));
     }
     final label = _webHomeMyListLabel(kind);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                const Expanded(
-                  child: Text(
-                    'マイリスト',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SectionTitle(
+          'マイリスト',
+          onShowAll: listEntries.isEmpty ? null : _openWebHomeMyListBrowse,
+        ),
+        const SizedBox(height: Space.x8),
+        SizedBox(
+          height: context.chipRowHeight,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              for (final option in _WebHomeMyListKind.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: Space.x8),
+                  child: Center(
+                    child: ChoiceChip(
+                      label: Text(_webHomeMyListLabel(option)),
+                      selected: option == kind,
+                      showCheckmark: false,
+                      onSelected: (_) =>
+                          setState(() => _homeMyListKind = option),
+                    ),
                   ),
                 ),
-                if (kind == _WebHomeMyListKind.rating)
-                  DropdownButton<int>(
-                    value: _homeRatingShelfRating,
-                    items: const <DropdownMenuItem<int>>[
-                      DropdownMenuItem(value: 5, child: Text('評価5')),
-                      DropdownMenuItem(value: 4, child: Text('評価4')),
-                      DropdownMenuItem(value: 3, child: Text('評価3')),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _homeRatingShelfRating = value);
-                      }
-                    },
-                  ),
-                if (listEntries.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: _openWebHomeMyListBrowse,
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                    label: const Text('すべて表示'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                for (final option in _WebHomeMyListKind.values)
-                  ChoiceChip(
-                    label: Text(_webHomeMyListLabel(option)),
-                    selected: option == kind,
-                    onSelected: (_) => setState(() => _homeMyListKind = option),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _WebHomeSection(
-              section: _WebHomeSectionData(
-                title: label,
-                subtitle: '$labelの PDF を表示します。',
-                icon: Icons.collections_bookmark_outlined,
-                entries: listEntries.take(12).toList(growable: false),
-                activityByStableId: _homeRecentActivityById,
-                resumeFromActivity:
-                    kind == _WebHomeMyListKind.recentlyViewed ||
-                    kind == _WebHomeMyListKind.bookmarks,
-                emptyMessage: '$labelの PDF はまだありません。',
-              ),
-              client: _client,
-              onOpen: _openPdfFromHome,
-              showHeader: false,
-            ),
-            if (_client case final client?) ...[
-              const SizedBox(height: 16),
-              _buildWebRangeBookmarkShelf(client),
+              if (kind == _WebHomeMyListKind.rating)
+                Center(child: _buildRatingFilter()),
             ],
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: Space.x12),
+        _WebHomeSection(
+          section: _WebHomeSectionData(
+            title: label,
+            subtitle: '$labelの PDF を表示します。',
+            entries: listEntries.take(12).toList(growable: false),
+            activityByStableId: _homeRecentActivityById,
+            resumeFromActivity:
+                kind == _WebHomeMyListKind.recentlyViewed ||
+                kind == _WebHomeMyListKind.bookmarks,
+            emptyMessage: '$labelの PDF はまだありません。',
+          ),
+          client: _client,
+          isUnread: _isUnreadEntry,
+          onOpen: _openPdfFromHome,
+          showHeader: false,
+        ),
+        if (_client case final client?) ...[
+          const SizedBox(height: Space.x32),
+          _buildWebRangeBookmarkShelf(client),
+        ],
+      ],
     );
   }
+
+  Widget _buildRatingFilter() => SelectBox(child: DropdownButton<int>(
+    style: context.text.bodyLarge,
+    value: _homeRatingShelfRating,
+    items: const [
+      DropdownMenuItem(value: 5, child: Text('評価5')),
+      DropdownMenuItem(value: 4, child: Text('評価4')),
+      DropdownMenuItem(value: 3, child: Text('評価3')),
+    ],
+    onChanged: (value) {
+      if (value == null || value == _homeRatingShelfRating) return;
+      setState(() => _homeRatingShelfRating = value);
+    },
+  ));
 
   Future<void> _openPdfFromHome(
     WebRemoteEntry entry, {
@@ -3528,17 +3811,23 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
 
   Widget _buildHomePane() {
     if (_client == null) {
-      return _buildInfoCard(
-        'ホーム',
-        'ホスト API に接続すると PDF ライブラリの概要を表示できます。',
-        Colors.white70,
+      return SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: context.pageMargin),
+        child: _buildInfoCard(
+          Icons.link_off,
+          'ホストに接続していません',
+          'ホスト API に接続すると PDF ライブラリの概要を表示できます。',
+          actions: [
+            FilledButton(
+              onPressed: () => _selectSurface(_WebRemoteSurface.menu),
+              child: const Text('接続設定を開く'),
+            ),
+          ],
+        ),
       );
     }
 
     final entries = _homeEntries;
-    final home = entries.isEmpty ? null : _home;
-    final totalCount = home?.total ?? 0;
-    final unreadCount = home?.unreadCount ?? 0;
     final resume = _buildHomeResumeData(entries);
     final sections = _buildHomeSections(
       entries,
@@ -3551,119 +3840,134 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
           await _loadEntries();
         }
       },
-      child: ListView(
-        padding: EdgeInsets.all(
-          MediaQuery.of(context).size.width < 720 ? 10 : 16,
-        ),
-        children: <Widget>[
-          _PinnedBrowserSearchBar(
-            searchController: _searchController,
-            seriesSuggestions: _webSeriesSuggestions,
-            isLoading: _isLoading || _isConnecting,
-            onSearch: () async {
-              setState(() {
-                _surface = _WebRemoteSurface.browse;
-                _browseMyListKind = null;
-              });
-              await _loadEntries();
-            },
-          ),
-          const SizedBox(height: 16),
-          _WebHomeHeroCard(
-            totalCount: entries.isEmpty && _homeLoading ? null : totalCount,
-            unreadCount: unreadCount,
-            viewedCount: totalCount - unreadCount,
-            recentCount: home?.recentCount ?? 0,
-            isBusy: _homeLoading || _isConnecting || _actionBusy,
-            onImportUrl: _canAccessUrlImport && !_actionBusy
-                ? _importUrlToCurrentFolder
-                : null,
-            onBrowseAll: () {
-              setState(() {
-                _surface = _WebRemoteSurface.browse;
-                _browseMyListKind = null;
-              });
-              unawaited(_loadEntries());
-            },
-            onRefresh: () => _refreshHomeEntries(force: true),
-          ),
-          const SizedBox(height: 16),
-          if (_homeLoading && entries.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            )
-          else if (_homeErrorMessage != null && entries.isEmpty)
-            _buildInfoCard('ホームエラー', _homeErrorMessage!, Colors.red.shade200)
-          else if (entries.isEmpty)
-            _buildInfoCard(
-              'PDF がありません',
-              '接続中のライブラリに、ホームへ表示できる PDF がまだありません。',
-              Colors.white70,
-            )
-          else ...<Widget>[
-            if (resume != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: ReadingResumeCard(
-                  title: _entryDisplayTitle(resume.entry),
-                  preview: _RemoteThumbnail(
-                    client: _client,
-                    entry: resume.entry,
-                    width: 120,
-                    height: 156,
-                    borderRadius: 10,
-                    backgroundColor: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerLow,
-                  ),
-                  progress: resume.activity.progress,
-                  pageLabel: resume.activity.totalPages == null
-                      ? 'p.${resume.activity.currentPage}'
-                      : 'p.${resume.activity.currentPage} / ${resume.activity.totalPages}',
-                  description:
-                      '最終閲覧 ${_formatBrowseDateTime(resume.activity.lastReadAt)}',
-                  onResume: () => _openPdfFromHome(
-                    resume.entry,
-                    activity: resume.activity,
-                    resumeFromActivity: true,
-                  ),
-                ),
-              ),
-            for (final section in sections.take(2))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: _WebHomeSection(
-                  section: section,
-                  client: _client,
-                  onOpen: _openPdfFromHome,
-                ),
-              ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: <Widget>[
+            if (resume != null) _buildResumeHero(resume),
             Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Builder(
-                builder: (_) => _buildWebHomeMyListSection(entries),
+              padding: context.pageInsets(constraints.maxWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _buildHomeSectionsBelowHero(entries, sections),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Builder(builder: (_) => _buildHomeRatingSection(entries)),
-            ),
-            for (final section in sections.skip(2))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: _WebHomeSection(
-                  section: section,
-                  client: _client,
-                  onOpen: _openPdfFromHome,
-                ),
-              ),
           ],
-        ],
+        ),
       ),
     );
+  }
+
+  Widget _buildResumeHero(_WebHomeResumeData resume) {
+    Widget picture({required bool backdrop}) => _RemoteThumbnail(
+      client: _client,
+      entry: resume.entry,
+      width: 360,
+      height: 480,
+      borderRadius: 0,
+      fill: true,
+      backdrop: backdrop,
+    );
+    final activity = resume.activity;
+    return ResumeHero(
+      cover: picture(backdrop: false),
+      backdrop: picture(backdrop: true),
+      title: _entryDisplayTitle(resume.entry),
+      detail:
+          '${activity.totalPages == null ? '' : '全${activity.totalPages}ページ · '}'
+          '最終閲覧 ${_formatBrowseDateTime(activity.lastReadAt)}',
+      progress: activity.progress,
+      pageLabel: '${activity.currentPage}ページ',
+      onResume: () => _openPdfFromHome(
+        resume.entry,
+        activity: activity,
+        resumeFromActivity: true,
+      ),
+    );
+  }
+
+  List<Widget> _buildHomeSectionsBelowHero(
+    List<WebRemoteEntry> entries,
+    List<_WebHomeSectionData> sections,
+  ) => <Widget>[
+            if (_homeLoading && entries.isEmpty)
+              const SkeletonGrid(label: 'ホームを読み込み中')
+            else if (_homeErrorMessage != null && entries.isEmpty)
+              _buildInfoCard(
+                Icons.error_outline,
+                'ホームを読み込めませんでした',
+                _homeErrorMessage!,
+                isError: true,
+                actions: [
+                  OutlinedButton.icon(
+                    onPressed: () => _refreshHomeEntries(force: true),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('再試行'),
+                  ),
+                ],
+              )
+            else if (entries.isEmpty)
+              _buildInfoCard(
+                Icons.picture_as_pdf_outlined,
+                'PDF がありません',
+                '接続中のライブラリに、ホームへ表示できる PDF がまだありません。',
+              )
+            else ...<Widget>[
+              for (final section in sections.take(2)) ...[
+                _WebHomeSection(
+                  section: section,
+                  client: _client,
+                  isUnread: _isUnreadEntry,
+                  onOpen: _openPdfFromHome,
+                  onShowAll: switch (section.title) {
+                    '新着' => () => _showBrowseSorted(_WebBrowserSortMode.newest),
+                    '最近閲覧' => () => _showBrowseSorted(
+                      _WebBrowserSortMode.recentlyViewed,
+                    ),
+                    '未読' => () => _showBrowseSorted(_WebBrowserSortMode.unread),
+                    _ => null,
+                  },
+                ),
+                const SizedBox(height: Space.x24),
+              ],
+              Builder(builder: (_) => _buildWebHomeMyListSection(entries)),
+              const SizedBox(height: Space.x24),
+              Builder(builder: (_) => _buildHomeRatingSection(entries)),
+              const SizedBox(height: Space.x24),
+              for (final section in sections.skip(2)) ...[
+                _WebHomeSection(
+                  section: section,
+                  client: _client,
+                  isUnread: _isUnreadEntry,
+                  onOpen: _openPdfFromHome,
+                  onShowAll: switch (section.title) {
+                    '新着' => () => _showBrowseSorted(_WebBrowserSortMode.newest),
+                    '最近閲覧' => () => _showBrowseSorted(
+                      _WebBrowserSortMode.recentlyViewed,
+                    ),
+                    '未読' => () => _showBrowseSorted(_WebBrowserSortMode.unread),
+                    _ => null,
+                  },
+                ),
+                const SizedBox(height: Space.x24),
+              ],
+            ],
+  ];
+
+  Future<void> _showBrowseSorted(_WebBrowserSortMode mode) async {
+    _browserSortMode = mode;
+    _searchController.clear();
+    _browserTagFilters.clear();
+    await _openBrowseAll();
+  }
+
+  Future<void> _openBrowseAll() async {
+    setState(() {
+      _surface = _WebRemoteSurface.browse;
+      _browseMyListKind = null;
+    });
+    await _loadEntries();
   }
 
   Widget _buildBrowserPane(bool splitView) {
@@ -3682,20 +3986,20 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     required String? currentFolderRaw,
     required String? parentFolder,
   }) {
-    final rootLabel = _currentFolderLabel(currentFolderRaw);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (_browserSearchVisible) ...[
         _PinnedBrowserSearchBar(
           searchController: _searchController,
           seriesSuggestions: _webSeriesSuggestions,
           isLoading: _isLoading,
           onSearch: _loadEntries,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: Space.x8),
         Wrap(
-          spacing: 8,
-          runSpacing: 4,
+          spacing: Space.x8,
+          runSpacing: Space.x4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             OutlinedButton.icon(
@@ -3736,51 +4040,67 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
-        _ResponsiveBrowserHeader(
-          folderName: '$rootLabel / PDF',
-          folderPath: currentFolderRaw,
-          itemCount: _entriesTotal,
-          searchController: _searchController,
-          seriesSuggestions: _webSeriesSuggestions,
-          isLoading: _isLoading,
-          actionsBusy: _actionBusy,
-          onGoRoot:
-              currentFolderRaw == null ||
-                  _libraryRoot == null ||
-                  _isSamePath(currentFolderRaw, _libraryRoot!.raw)
-              ? null
-              : () => _selectFolder(_libraryRoot!.raw),
-          parentFolderAvailable: parentFolder != null,
-          onSearch: _loadEntries,
-          onGoParent: parentFolder == null
-              ? null
-              : () => _selectFolder(parentFolder),
-          onImportUrl: _canAccessUrlImport && !_actionBusy
-              ? _importUrlToCurrentFolder
-              : null,
-          onOrganizeFolder:
-              _client == null || _selectedFolderRaw == null || _actionBusy
-              ? null
-              : _organizeCurrentFolder,
-          onRescan: _client == null || _actionBusy
-              ? null
-              : _requestRescanCurrentFolder,
-          filter: _filter,
-          onFilterChanged: (filter) {
-            setState(() {
-              _filter = filter;
-            });
-            _loadEntries();
-          },
-          sortMode: _browserSortMode,
-          onSortModeChanged: _setBrowserSortMode,
-          showSearchField: false,
-        ),
-        const SizedBox(height: 12),
-        _BrowserDisplayModeCard(
-          mode: _browserDisplayMode,
-          onChanged: _setBrowserDisplayMode,
+        const SizedBox(height: Space.x8),
+        ],
+        SizedBox(
+          height: context.chipRowHeight,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            children: [
+              for (final mode in _WebBrowserSortMode.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: Space.x8),
+                  child: Center(
+                    child: ChoiceChip(
+                      label: Text(mode.label),
+                      showCheckmark: false,
+                      selected: _browserSortMode == mode,
+                      onSelected: (_) => _setBrowserSortMode(mode),
+                    ),
+                  ),
+                ),
+              if (_folders.isNotEmpty)
+                Center(
+                  child: MenuAnchor(
+                    menuChildren: [
+                      for (final folder in _folders)
+                        MenuItemButton(
+                          onPressed: () => _selectFolder(folder.raw),
+                          child: Text(folder.displayName),
+                        ),
+                      if (parentFolder != null)
+                        MenuItemButton(
+                          onPressed: () => _selectFolder(parentFolder),
+                          child: const Text('親フォルダ'),
+                        ),
+                    ],
+                    builder: (context, menu, _) => ActionChip(
+                      tooltip: currentFolderRaw,
+                      avatar: const Icon(Icons.folder_outlined),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_currentFolderLabel(currentFolderRaw)),
+                          const Icon(Icons.arrow_drop_down, size: IconSize.x20),
+                        ],
+                      ),
+                      onPressed: () =>
+                          menu.isOpen ? menu.close() : menu.open(),
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(left: Space.x12),
+                child: Center(
+                  child: Text(
+                    '$_entriesTotal件',
+                    style: context.text.bodySmall,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -3791,319 +4111,153 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
     required String? currentFolderRaw,
     required String? parentFolder,
   }) {
-    if (_browserDisplayMode == _WebBrowserDisplayMode.tile) {
-      return _buildSingleTileList(
-        splitView,
-        currentFolderRaw: currentFolderRaw,
-        parentFolder: parentFolder,
-      );
-    }
-
-    if (_browserDisplayMode == _WebBrowserDisplayMode.threeUp) {
-      return _buildThreeUpGrid(
-        splitView,
-        currentFolderRaw: currentFolderRaw,
-        parentFolder: parentFolder,
-      );
-    }
-
-    final compact = MediaQuery.of(context).size.width < 720;
-    final listPadding = EdgeInsets.all(compact ? 10 : 16);
+    final list = _browserDisplayMode == _WebBrowserDisplayMode.tile;
+    final columns = _browserDisplayMode == _WebBrowserDisplayMode.threeUp
+        ? 3
+        : null;
     final controls = _buildBrowserControls(
       currentFolderRaw: currentFolderRaw,
       parentFolder: parentFolder,
     );
     final totalPages = _browserTotalPages(_entriesTotal);
-    final currentPage = _clampBrowserPage(totalPages);
-    final pageEntries = _entries;
-
-    return RefreshIndicator(
-      onRefresh: _loadEntries,
-      child: _entries.isEmpty && !_isLoading
-          ? ListView(
-              padding: listPadding,
-              children: <Widget>[
-                controls,
-                const SizedBox(height: 12),
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Column(
-                      children: <Widget>[
-                        Icon(
-                          Icons.travel_explore,
-                          size: 52,
-                          color: Colors.white30,
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          'この表示では項目が見つかりません。',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : ListView.separated(
-              padding: listPadding,
-              itemCount:
-                  pageEntries.length +
-                  1 +
-                  (_entriesTotal > _browserPageSize ? 1 : 0),
-              separatorBuilder: (context, index) =>
-                  SizedBox(height: compact ? 10 : 12),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return controls;
-                }
-                if (index == 1 && _entriesTotal > _browserPageSize) {
-                  return _buildBrowserPager(
-                    currentPage: currentPage,
-                    totalPages: totalPages,
-                  );
-                }
-                final entryIndex =
-                    index - 1 - (_entriesTotal > _browserPageSize ? 1 : 0);
-                final entry = pageEntries[entryIndex];
-                final selected = _selectedEntry?.stableId == entry.stableId;
-                return _EntryCard(
-                  key: ValueKey<String>(entry.stableId),
-                  client: _client,
-                  entry: entry,
-                  selected: selected,
-                  selectionMode: _bulkSelectionMode,
-                  batchSelected: _bulkSelectedEntries.containsKey(entry.mediaId),
-                  onTap: () => _bulkSelectionMode && !entry.isFolder
-                      ? _toggleBulkSelection(entry)
-                      : _handleEntryTap(entry, splitView: splitView),
-                  folderName: _folderName,
-                  onApplyTagQuery: _applyTagQuery,
-                );
-              },
-            ),
-    );
-  }
-
-  Widget _buildSingleTileList(
-    bool splitView, {
-    required String? currentFolderRaw,
-    required String? parentFolder,
-  }) {
-    final compact = MediaQuery.of(context).size.width < 720;
-    final listPadding = EdgeInsets.all(compact ? 10 : 16);
-    final controls = _buildBrowserControls(
-      currentFolderRaw: currentFolderRaw,
-      parentFolder: parentFolder,
-    );
-    final totalPages = _browserTotalPages(_entriesTotal);
-    final currentPage = _clampBrowserPage(totalPages);
-    final pageEntries = _entries;
-
-    return RefreshIndicator(
-      onRefresh: _loadEntries,
-      child: _entries.isEmpty && !_isLoading
-          ? ListView(
-              padding: listPadding,
-              children: <Widget>[
-                controls,
-                const SizedBox(height: 12),
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Column(
-                      children: <Widget>[
-                        Icon(
-                          Icons.travel_explore,
-                          size: 52,
-                          color: Colors.white30,
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          'この表示では項目が見つかりません。',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : ListView.separated(
-              padding: listPadding,
-              itemCount:
-                  pageEntries.length +
-                  1 +
-                  (_entriesTotal > _browserPageSize ? 1 : 0),
-              separatorBuilder: (context, index) =>
-                  SizedBox(height: compact ? 10 : 14),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return controls;
-                }
-                if (index == 1 && _entriesTotal > _browserPageSize) {
-                  return _buildBrowserPager(
-                    currentPage: currentPage,
-                    totalPages: totalPages,
-                  );
-                }
-                final entryIndex =
-                    index - 1 - (_entriesTotal > _browserPageSize ? 1 : 0);
-                final entry = pageEntries[entryIndex];
-                final selected = _selectedEntry?.stableId == entry.stableId;
-                return _EntrySingleTileCard(
-                  key: ValueKey<String>('tile-${entry.stableId}'),
-                  client: _client,
-                  entry: entry,
-                  selected: selected,
-                  selectionMode: _bulkSelectionMode,
-                  batchSelected: _bulkSelectedEntries.containsKey(entry.mediaId),
-                  onTap: () => _bulkSelectionMode && !entry.isFolder
-                      ? _toggleBulkSelection(entry)
-                      : _handleEntryTap(entry, splitView: splitView),
-                  folderName: _folderName,
-                );
-              },
-            ),
-    );
-  }
-
-  Widget _buildThreeUpGrid(
-    bool splitView, {
-    required String? currentFolderRaw,
-    required String? parentFolder,
-  }) {
-    final compact = MediaQuery.of(context).size.width < 720;
-    final listPadding = EdgeInsets.all(compact ? 10 : 16);
-    final controls = _buildBrowserControls(
-      currentFolderRaw: currentFolderRaw,
-      parentFolder: parentFolder,
-    );
-    final totalPages = _browserTotalPages(_entriesTotal);
-    final currentPage = _clampBrowserPage(totalPages);
-    final pageEntries = _entries;
+    final pager = _entries.isEmpty || totalPages <= 1
+        ? null
+        : _buildBrowserPager(
+            currentPage: _clampBrowserPage(totalPages),
+            totalPages: totalPages,
+          );
 
     return RefreshIndicator(
       onRefresh: _loadEntries,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final contentWidth = (constraints.maxWidth - listPadding.horizontal)
-              .clamp(0.0, double.infinity);
-          final columns = _browserGridColumnCount(contentWidth.toDouble());
+          final insets = context.pageInsets(constraints.maxWidth);
+          final contentWidth = max(
+            0.0,
+            constraints.maxWidth - insets.horizontal,
+          );
+          final compact = contentWidth < Breakpoint.medium;
+          final gap = compact ? Space.x12 : Space.x16;
+
+          Widget item(BuildContext context, int index) {
+            final entry = _entries[index];
+            // Without the side pane nothing shows what the highlight refers to.
+            final selected =
+                splitView && _selectedEntry?.stableId == entry.stableId;
+            final batchSelected = _bulkSelectedEntries.containsKey(
+              entry.mediaId,
+            );
+            void onTap() => _bulkSelectionMode && !entry.isFolder
+                ? _toggleBulkSelection(entry)
+                : _handleEntryTap(entry, splitView: splitView);
+            return !list
+                ? CoverTile(
+                    key: ValueKey<String>('cover-${entry.stableId}'),
+                    cover: _CoverThumbnail(client: _client, entry: entry),
+                    title: _entryDisplayTitle(entry),
+                    subtitle: _folderName(entry.folderRaw),
+                    badge: !entry.isFolder && _isUnreadEntry(entry)
+                        ? '未読'
+                        : null,
+                    selected: selected,
+                    checked: _bulkSelectionMode && !entry.isFolder
+                        ? batchSelected
+                        : null,
+                    onTap: onTap,
+                  )
+                : _EntrySingleTileCard(
+                    key: ValueKey<String>('tile-${entry.stableId}'),
+                    client: _client,
+                    entry: entry,
+                    compact: compact,
+                    selected: selected,
+                    selectionMode: _bulkSelectionMode,
+                    batchSelected: batchSelected,
+                    onTap: onTap,
+                    folderName: _folderName,
+                  );
+          }
+
+          Widget box(Widget child, {double bottom = 0}) => SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              insets.top,
+              insets.right,
+              bottom,
+            ),
+            sliver: SliverToBoxAdapter(child: child),
+          );
 
           return CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: <Widget>[
               SliverPadding(
-                padding: listPadding,
+                padding: EdgeInsets.fromLTRB(insets.left, 0, insets.right, 0),
                 sliver: SliverToBoxAdapter(child: controls),
               ),
-              if (_entries.isNotEmpty && totalPages > 1)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    listPadding.left,
-                    12,
-                    listPadding.right,
-                    0,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: _buildBrowserPager(
-                      currentPage: currentPage,
-                      totalPages: totalPages,
-                    ),
-                  ),
-                ),
               if (_entries.isEmpty)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    listPadding.left,
-                    12,
-                    listPadding.right,
-                    listPadding.bottom,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: _isLoading
-                        ? const Card(
-                            child: Padding(
-                              padding: EdgeInsets.all(24),
-                              child: Center(child: CircularProgressIndicator()),
+                box(
+                  _isLoading
+                      ? !list
+                            ? SkeletonGrid(
+                                maxExtent: contentWidth / (columns ?? 2) + 1,
+                                aspectRatio: coverAspect,
+                                count: 6,
+                                label: '一覧を読み込み中',
+                              )
+                            : const SkeletonList(
+                                coverWidth: 96,
+                                coverHeight: 128,
+                                label: '一覧を読み込み中',
+                              )
+                      : _errorMessage != null
+                      ? _buildInfoCard(
+                          Icons.error_outline,
+                          '一覧を読み込めませんでした',
+                          _errorMessage!,
+                          isError: true,
+                          actions: [
+                            OutlinedButton.icon(
+                              onPressed: _loadEntries,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('再試行'),
                             ),
-                          )
-                        : const Card(
-                            child: Padding(
-                              padding: EdgeInsets.all(24),
-                              child: Column(
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.travel_explore,
-                                    size: 52,
-                                    color: Colors.white30,
-                                  ),
-                                  SizedBox(height: 12),
-                                  Text(
-                                    'この表示では項目が見つかりません。',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: Colors.white70),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                  ),
+                          ],
+                        )
+                      : _buildInfoCard(
+                          Icons.search_off,
+                          'この表示では項目が見つかりません。',
+                          '検索条件を変えるか、別のフォルダを選んでください。',
+                        ),
                 )
               else
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    listPadding.left,
-                    12,
-                    listPadding.right,
-                    listPadding.bottom,
-                  ),
+                  padding: insets,
                   sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisSpacing: compact ? 8 : 16,
-                      crossAxisSpacing: compact ? 8 : 16,
-                      childAspectRatio: compact ? 0.67 : 0.70,
-                    ),
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final entry = pageEntries[index];
-                      final selected =
-                          _selectedEntry?.stableId == entry.stableId;
-                      return _EntryGridTileCard(
-                        key: ValueKey<String>('grid-${entry.stableId}'),
-                        client: _client,
-                        entry: entry,
-                        selected: selected,
-                        selectionMode: _bulkSelectionMode,
-                        batchSelected: _bulkSelectedEntries.containsKey(
-                          entry.mediaId,
-                        ),
-                        onTap: () => _bulkSelectionMode && !entry.isFolder
-                            ? _toggleBulkSelection(entry)
-                            : _handleEntryTap(entry, splitView: splitView),
-                      );
-                    }, childCount: pageEntries.length),
-                  ),
-                ),
-              if (_entries.isNotEmpty && totalPages > 1)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    listPadding.left,
-                    12,
-                    listPadding.right,
-                    listPadding.bottom,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: _buildBrowserPager(
-                      currentPage: currentPage,
-                      totalPages: totalPages,
+                    gridDelegate: !list
+                        ? CoverTile.gridDelegate(
+                            context,
+                            contentWidth,
+                            columns: columns,
+                          )
+                        : SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: contentWidth >= Breakpoint.large
+                                ? 2
+                                : 1,
+                            mainAxisSpacing: gap,
+                            crossAxisSpacing: gap,
+                            mainAxisExtent: _EntrySingleTileCard.heightOf(
+                              context,
+                              compact,
+                            ),
+                          ),
+                    delegate: SliverChildBuilderDelegate(
+                      item,
+                      childCount: _entries.length,
                     ),
                   ),
                 ),
+              if (pager != null) box(pager, bottom: insets.bottom),
             ],
           );
         },
@@ -4125,88 +4279,84 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
       onApplyTagQuery: _applyTagQuery,
       onRenameRequested: (name) => _renameEntry(entry, name),
       onDeleteRequested: () => _deleteEntry(entry),
-      onOpenPdfViewerPage: entry.isPdf ? () => _openPdfViewerPage(entry) : null,
+      onOpenPdfViewerPage: entry.isPdf
+          ? (page) => _openPdfViewerPage(entry, initialPage: page)
+          : null,
+      onClose: () => setState(() => _showBrowserInspector = false),
+      inPane: true,
     );
   }
 
-  Widget _buildInfoCard(String title, String message, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            Text(message, style: TextStyle(color: color)),
-          ],
+  Widget _buildInfoCard(
+    IconData icon,
+    String title,
+    String message, {
+    bool isError = false,
+    List<Widget> actions = const [],
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.x32),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: Pane.form),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                icon,
+                color: isError ? context.colors.danger : context.colors.textSub,
+              ),
+              const SizedBox(height: Space.x12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: context.text.titleMedium,
+              ),
+              const SizedBox(height: Space.x8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isError
+                      ? context.colors.danger
+                      : context.colors.textSub,
+                ),
+              ),
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: Space.x16),
+                Wrap(
+                  spacing: Space.x8,
+                  runSpacing: Space.x8,
+                  alignment: WrapAlignment.center,
+                  children: actions,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildWebViewerVersionCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Text(
-        'Web ビューアー版: $_webViewerVersion',
-        style: const TextStyle(
-          color: Colors.white70,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUnsupportedFeaturesCard() {
-    Widget bullet(String text) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+  List<Widget> _buildUnsupportedFeatures() => [
+    for (final note in const [
+      'ローカル Library の直接追加、フォルダ選択、端末ファイルの一括読み込みには未対応です',
+      'Host API の構築やローカル DB の保守は引き続きネイティブ側の役割です',
+      'URL 取り込みはホストへ依頼できますが、ブラウザ端末のローカル cookie / URL 一覧ファイル参照には未対応です',
+      'PDF は Web 側でのページ描画に依存するため、新しいタブ表示と詳細表示で挙動差が出る場合があります',
+      'HTTPS の Web ページから HTTP API へはブラウザ制約で接続できません',
+    ])
+      Padding(
+        padding: const EdgeInsets.only(bottom: Space.x8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Text('- ', style: TextStyle(color: Colors.white70)),
-            Expanded(
-              child: Text(text, style: const TextStyle(color: Colors.white70)),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Text(
-              'Web の注意点',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            bullet('ローカル Library の直接追加、フォルダ選択、端末ファイルの一括読み込みには未対応です'),
-            bullet('Host API の構築やローカル DB の保守は引き続きネイティブ側の役割です'),
-            bullet(
-              'URL 取り込みはホストへ依頼できますが、ブラウザ端末のローカル cookie / URL 一覧ファイル参照には未対応です',
-            ),
-            bullet('PDF は Web 側でのページ描画に依存するため、新しいタブ表示と詳細表示で挙動差が出る場合があります'),
-            bullet('HTTPS の Web ページから HTTP API へはブラウザ制約で接続できません'),
+            Text('・', style: context.text.bodySmall),
+            Expanded(child: Text(note, style: context.text.bodySmall)),
           ],
         ),
       ),
-    );
-
-  }
+  ];
 
   String _formatDateTime(DateTime? value) {
     if (value == null) return '未取得';
@@ -4231,7 +4381,6 @@ class _WebRemoteViewerPageState extends State<WebRemoteViewerPage> {
 class _WebHomeSectionData {
   final String title;
   final String subtitle;
-  final IconData icon;
   final List<WebRemoteEntry> entries;
   final Map<String, ReadingProgressEntry> activityByStableId;
   final bool resumeFromActivity;
@@ -4240,7 +4389,6 @@ class _WebHomeSectionData {
   const _WebHomeSectionData({
     required this.title,
     required this.subtitle,
-    required this.icon,
     required this.entries,
     this.activityByStableId = const <String, ReadingProgressEntry>{},
     this.resumeFromActivity = false,
@@ -4255,156 +4403,12 @@ class _WebHomeResumeData {
   const _WebHomeResumeData({required this.entry, required this.activity});
 }
 
-class _WebHomeHeroCard extends StatelessWidget {
-  final int? totalCount;
-  final int unreadCount;
-  final int viewedCount;
-  final int recentCount;
-  final bool isBusy;
-  final VoidCallback? onImportUrl;
-  final VoidCallback onBrowseAll;
-  final Future<void> Function() onRefresh;
-
-  const _WebHomeHeroCard({
-    required this.totalCount,
-    required this.unreadCount,
-    required this.viewedCount,
-    required this.recentCount,
-    required this.isBusy,
-    required this.onImportUrl,
-    required this.onBrowseAll,
-    required this.onRefresh,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                const Text(
-                  'PDF ホーム',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-                ),
-                if (isBusy)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '新着、未読、よく見る PDF をここからまとめて確認できます。',
-              style: TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                _WebHomeMetricChip(
-                  label: '総PDF数',
-                  value: totalCount?.toString() ?? '—',
-                  icon: Icons.picture_as_pdf_outlined,
-                ),
-                _WebHomeMetricChip(
-                  label: '未読',
-                  value: totalCount == null ? '—' : '$unreadCount',
-                  icon: Icons.mark_email_unread_outlined,
-                ),
-                _WebHomeMetricChip(
-                  label: '既読',
-                  value: totalCount == null ? '—' : '$viewedCount',
-                  icon: Icons.visibility_outlined,
-                ),
-                _WebHomeMetricChip(
-                  label: '7日以内',
-                  value: totalCount == null ? '—' : '$recentCount',
-                  icon: Icons.schedule_outlined,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                FilledButton.icon(
-                  onPressed: isBusy ? null : onImportUrl,
-                  icon: const Icon(Icons.download_outlined),
-                  label: const Text('URL取り込み'),
-                ),
-                FilledButton.icon(
-                  onPressed: onBrowseAll,
-                  icon: const Icon(Icons.grid_view_rounded),
-                  label: const Text('PDF一覧へ'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : () => onRefresh(),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('ホームを更新'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _WebHomeMetricChip extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-
-  const _WebHomeMetricChip({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 140,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF141922),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(icon, size: 18, color: Colors.white70),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          Text(label, style: const TextStyle(color: Colors.white60)),
-        ],
-      ),
-    );
-  }
-}
-
 class _WebHomeSection extends StatelessWidget {
   final _WebHomeSectionData section;
   final WebRemoteApiClient? client;
   final Widget? trailing;
+  final VoidCallback? onShowAll;
+  final bool Function(WebRemoteEntry entry) isUnread;
   final bool showHeader;
   final Future<void> Function(
     WebRemoteEntry entry, {
@@ -4417,63 +4421,45 @@ class _WebHomeSection extends StatelessWidget {
     required this.section,
     required this.client,
     this.trailing,
+    this.onShowAll,
+    required this.isUnread,
     this.showHeader = true,
     required this.onOpen,
   });
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.of(context).size.width < 720;
+    final compact = MediaQuery.sizeOf(context).width < Breakpoint.medium;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         if (showHeader) ...<Widget>[
-          Row(
-            children: <Widget>[
-              Icon(section.icon, color: Colors.white70),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      section.title,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      section.subtitle,
-                      style: const TextStyle(color: Colors.white60),
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-            ],
+          SectionTitle(
+            section.title,
+            trailing: trailing,
+            onShowAll: onShowAll,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x8),
         ],
         if (section.entries.isEmpty)
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Text(
-                section.emptyMessage,
-                style: const TextStyle(color: Colors.white60),
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Space.x16),
+            child: Text(
+              section.emptyMessage,
+              style: TextStyle(color: context.colors.textSub),
             ),
           )
         else
           SizedBox(
-            height: compact ? 308 : 332,
+            height: CoverTile.heightOf(
+              context,
+              _WebHomePdfCard.widthOf(compact),
+            ),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
               itemCount: section.entries.length,
-              separatorBuilder: (context, index) => const SizedBox(width: 12),
+              separatorBuilder: (context, index) => const SizedBox(width: Space.x16),
               itemBuilder: (context, index) {
                 final entry = section.entries[index];
                 final activity = section.activityByStableId[entry.stableId];
@@ -4482,6 +4468,7 @@ class _WebHomeSection extends StatelessWidget {
                   entry: entry,
                   activity: activity,
                   showRecentActivity: section.resumeFromActivity,
+                  unread: isUnread(entry),
                   compact: compact,
                   onTap: () => onOpen(
                     entry,
@@ -4502,6 +4489,7 @@ class _WebHomePdfCard extends StatelessWidget {
   final WebRemoteEntry entry;
   final ReadingProgressEntry? activity;
   final bool showRecentActivity;
+  final bool unread;
   final bool compact;
   final Future<void> Function() onTap;
   final Widget? cover;
@@ -4511,520 +4499,53 @@ class _WebHomePdfCard extends StatelessWidget {
     required this.entry,
     this.activity,
     this.showRecentActivity = false,
+    this.unread = false,
     required this.compact,
     required this.onTap,
     this.cover,
   });
 
+  static double widthOf(bool compact) => compact ? 144 : 176;
+
   @override
   Widget build(BuildContext context) {
-    final addedAt = (entry.stats?.addedAt ?? entry.modifiedAt)?.toLocal();
-    final lastViewedAt = entry.stats?.lastViewedAt?.toLocal();
-    final viewCount = entry.stats?.viewCount ?? 0;
-    final recentViewedAt = activity?.lastReadAt.toLocal();
-    final recentPage = activity?.currentPage;
-    final recentTotalPages = activity?.totalPages;
-    final recentPageText = recentPage == null
-        ? null
-        : recentTotalPages != null
-        ? 'p.$recentPage / $recentTotalPages'
-        : 'p.$recentPage';
-    final recentProgressText = activity == null
-        ? null
-        : '${(activity!.progress * 100).round()}%';
-    final openLabel = showRecentActivity && recentPageText != null
-        ? '$recentPageText から開く'
-        : '開く';
-
+    final page = activity?.currentPage;
+    final reading = showRecentActivity && page != null;
     return SizedBox(
-      width: compact ? 236 : 270,
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => onTap(),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Center(
-                  child: cover == null
-                      ? _RemoteThumbnail(
-                          client: client,
-                          entry: entry,
-                          width: compact ? 184 : 214,
-                          height: compact ? 150 : 170,
-                          borderRadius: 12,
-                          backgroundColor: const Color(0xFF151721),
-                        )
-                      : SizedBox(
-                          width: compact ? 184 : 214,
-                          height: compact ? 150 : 170,
-                          child: cover,
-                        ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  _entryDisplayTitle(entry),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  entry.folderRaw,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white60),
-                ),
-                const SizedBox(height: 10),
-                /*
-                if (showRecentActivity) ...[
-                  _WebHomeStatLine(
-                    label: '追加',
-                    value: _formatBrowseDateTime(addedAt),
-                  ),
-                  _WebHomeStatLine(
-                    label: 'ページ',
-                    value: recentPageText ?? '記録なし',
-                  ),
-                  _WebHomeStatLine(
-                    label: '進捗',
-                    value: recentProgressText ?? '0%',
-                  ),
-                  _WebHomeStatLine(
-                    label: '最終閲覧',
-                    value: recentViewedAt == null
-                        ? '未読'
-                        : _formatBrowseDateTime(recentViewedAt),
-                  ),
-                ] else ...[
-                _WebHomeStatLine(
-                  label: '追加',
-                  value: _formatBrowseDateTime(addedAt),
-                ),
-                _WebHomeStatLine(label: '閲覧', value: '$viewCount'),
-                _WebHomeStatLine(
-                  label: '最終',
-                  value: lastViewedAt == null
-                      ? '未読'
-                      : _formatBrowseDateTime(lastViewedAt),
-                ),
-                ],
-                */
-                if (showRecentActivity) ...[
-                  _WebHomeStatLine(
-                    label: '追加',
-                    value: _formatBrowseDateTime(addedAt),
-                  ),
-                  _WebHomeStatLine(
-                    label: 'ページ',
-                    value: recentPageText ?? '記録なし',
-                  ),
-                  _WebHomeStatLine(
-                    label: '進捗',
-                    value: recentProgressText ?? '0%',
-                  ),
-                  _WebHomeStatLine(
-                    label: '最終閲覧',
-                    value: recentViewedAt == null
-                        ? '未読'
-                        : _formatBrowseDateTime(recentViewedAt),
-                  ),
-                ] else if (cover == null) ...[
-                  _WebHomeStatLine(
-                    label: '追加',
-                    value: _formatBrowseDateTime(addedAt),
-                  ),
-                  _WebHomeStatLine(label: '閲覧', value: '$viewCount'),
-                  _WebHomeStatLine(
-                    label: '最終',
-                    value: lastViewedAt == null
-                        ? '未読'
-                        : _formatBrowseDateTime(lastViewedAt),
-                  ),
-                ],
-                const Spacer(),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: () => onTap(),
-                    icon: const Icon(Icons.menu_book_rounded),
-                    label: Text(openLabel),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      width: widthOf(compact),
+      child: CoverTile(
+        cover: cover ?? _CoverThumbnail(client: client, entry: entry),
+        title: _entryDisplayTitle(entry),
+        subtitle: reading
+            ? '${page}ページまで · ${_formatBrowseDateTime(activity!.lastReadAt.toLocal())}'
+            : entry.folderRaw.split(RegExp(r'[\\/]')).last,
+        badge: unread ? '未読' : null,
+        progress: reading ? activity!.progress : null,
+        onTap: () => onTap(),
+        semanticLabel: reading ? '${page}ページから開く' : '開く',
       ),
     );
   }
 }
 
-class _WebHomeStatLine extends StatelessWidget {
-  final String label;
-  final String value;
 
-  const _WebHomeStatLine({required this.label, required this.value});
+/// Covers in shelves and grids all ask the host for one size, whatever the
+/// screen width, so a cover is made and downloaded once.
+class _CoverThumbnail extends StatelessWidget {
+  final WebRemoteApiClient? client;
+  final WebRemoteEntry entry;
 
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: 52,
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white54,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-enum _BrowserHeaderMenuAction { goRoot, goParent, importUrl, organize, rescan }
-
-class _ResponsiveBrowserHeader extends StatelessWidget {
-  final String folderName;
-  final String? folderPath;
-  final int itemCount;
-  final TextEditingController searchController;
-  final Set<String> seriesSuggestions;
-  final bool isLoading;
-  final bool actionsBusy;
-  final VoidCallback? onGoRoot;
-  final bool parentFolderAvailable;
-  final Future<void> Function() onSearch;
-  final VoidCallback? onGoParent;
-  final VoidCallback? onImportUrl;
-  final VoidCallback? onOrganizeFolder;
-  final VoidCallback? onRescan;
-  final _WebMediaFilter filter;
-  final ValueChanged<_WebMediaFilter> onFilterChanged;
-  final _WebBrowserSortMode sortMode;
-  final ValueChanged<_WebBrowserSortMode> onSortModeChanged;
-  final bool showSearchField;
-
-  const _ResponsiveBrowserHeader({
-    required this.folderName,
-    required this.folderPath,
-    required this.itemCount,
-    required this.searchController,
-    required this.seriesSuggestions,
-    required this.isLoading,
-    required this.actionsBusy,
-    required this.onGoRoot,
-    required this.parentFolderAvailable,
-    required this.onSearch,
-    required this.onGoParent,
-    required this.onImportUrl,
-    required this.onOrganizeFolder,
-    required this.onRescan,
-    required this.filter,
-    required this.onFilterChanged,
-    required this.sortMode,
-    required this.onSortModeChanged,
-    this.showSearchField = true,
-  });
+  const _CoverThumbnail({required this.client, required this.entry});
 
   @override
-  Widget build(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
-    final compact = mediaQuery.size.width < 720;
-    final keyboardVisible = mediaQuery.viewInsets.bottom > 0;
-    final title = folderName;
-    final menuActions = <PopupMenuEntry<_BrowserHeaderMenuAction>>[
-      if (onGoRoot != null)
-        const PopupMenuItem<_BrowserHeaderMenuAction>(
-          value: _BrowserHeaderMenuAction.goRoot,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.home_outlined),
-            title: Text('ライブラリ直下'),
-          ),
-        ),
-      if (parentFolderAvailable)
-        const PopupMenuItem<_BrowserHeaderMenuAction>(
-          value: _BrowserHeaderMenuAction.goParent,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.arrow_upward),
-            title: Text('親フォルダ'),
-          ),
-        ),
-      if (onImportUrl != null)
-        const PopupMenuItem<_BrowserHeaderMenuAction>(
-          value: _BrowserHeaderMenuAction.importUrl,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.download_outlined),
-            title: Text('URL取り込み'),
-          ),
-        ),
-      if (onOrganizeFolder != null)
-        const PopupMenuItem<_BrowserHeaderMenuAction>(
-          value: _BrowserHeaderMenuAction.organize,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.auto_fix_high_outlined),
-            title: Text('整理'),
-          ),
-        ),
-      if (onRescan != null)
-        const PopupMenuItem<_BrowserHeaderMenuAction>(
-          value: _BrowserHeaderMenuAction.rescan,
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.refresh),
-            title: Text('再スキャン'),
-          ),
-        ),
-    ];
-
-    void handleMenu(_BrowserHeaderMenuAction action) {
-      switch (action) {
-        case _BrowserHeaderMenuAction.goRoot:
-          onGoRoot?.call();
-          break;
-        case _BrowserHeaderMenuAction.goParent:
-          onGoParent?.call();
-          break;
-        case _BrowserHeaderMenuAction.importUrl:
-          onImportUrl?.call();
-          break;
-        case _BrowserHeaderMenuAction.organize:
-          onOrganizeFolder?.call();
-          break;
-        case _BrowserHeaderMenuAction.rescan:
-          onRescan?.call();
-          break;
-      }
-    }
-
-    if (compact) {
-      return Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: EdgeInsets.all(keyboardVisible ? 10 : 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (showSearchField) ...<Widget>[
-                TextField(
-                  controller: searchController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => onSearch(),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: '検索',
-                    hintText: 'artist:"作家名"  type:pdf  #tag',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(
-                      onPressed: isLoading ? null : onSearch,
-                      icon: const Icon(Icons.arrow_forward),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A2432),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '$itemCount',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (menuActions.isNotEmpty)
-                    PopupMenuButton<_BrowserHeaderMenuAction>(
-                      enabled: !actionsBusy,
-                      onSelected: handleMenu,
-                      itemBuilder: (context) => menuActions,
-                      icon: const Icon(Icons.more_horiz),
-                    ),
-                ],
-              ),
-              if (folderPath != null &&
-                  folderPath!.trim().isNotEmpty) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  folderPath!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white60),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _WebBrowserSortMode.values
-                    .map(
-                      (mode) => ChoiceChip(
-                        avatar: Icon(mode.icon, size: 18),
-                        label: Text(mode.label),
-                        selected: sortMode == mode,
-                        onSelected: (_) => onSortModeChanged(mode),
-                      ),
-                    )
-                    .toList(growable: false),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (showSearchField) ...<Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: searchController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => onSearch(),
-                      decoration: const InputDecoration(
-                        labelText: '検索',
-                        hintText: 'artist:"作家名"  type:pdf  #tag  untagged',
-                        prefixIcon: Icon(Icons.search),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton(
-                    onPressed: isLoading ? null : onSearch,
-                    child: const Text('検索'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-            ],
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                Chip(
-                  avatar: const Icon(Icons.folder_open, size: 18),
-                  label: Text(title),
-                ),
-                if (folderPath != null && folderPath!.trim().isNotEmpty)
-                  Chip(
-                    avatar: const Icon(Icons.route_outlined, size: 18),
-                    label: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 360),
-                      child: Text(folderPath!, overflow: TextOverflow.ellipsis),
-                    ),
-                  ),
-                if (onGoRoot != null)
-                  OutlinedButton.icon(
-                    onPressed: onGoRoot,
-                    icon: const Icon(Icons.home_outlined),
-                    label: const Text('ライブラリ直下'),
-                  ),
-                if (parentFolderAvailable)
-                  OutlinedButton.icon(
-                    onPressed: onGoParent,
-                    icon: const Icon(Icons.arrow_upward),
-                    label: const Text('親フォルダ'),
-                  ),
-                Text(
-                  '$itemCount 件',
-                  style: const TextStyle(color: Colors.white60),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                FilledButton.icon(
-                  onPressed: actionsBusy ? null : onImportUrl,
-                  icon: const Icon(Icons.download_outlined),
-                  label: const Text('URL取り込み'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: actionsBusy ? null : onOrganizeFolder,
-                  icon: const Icon(Icons.auto_fix_high_outlined),
-                  label: const Text('整理'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: actionsBusy ? null : onRescan,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('再スキャン'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _WebBrowserSortMode.values
-                  .map(
-                    (mode) => ChoiceChip(
-                      avatar: Icon(mode.icon, size: 18),
-                      label: Text(mode.label),
-                      selected: sortMode == mode,
-                      onSelected: (_) => onSortModeChanged(mode),
-                    ),
-                  )
-                  .toList(growable: false),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _RemoteThumbnail(
+    client: client,
+    entry: entry,
+    width: 164,
+    height: 228,
+    borderRadius: 0,
+    fill: true,
+  );
 }
 
 class _PinnedBrowserSearchBar extends StatelessWidget {
@@ -5042,43 +4563,38 @@ class _PinnedBrowserSearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.of(context).size.width < 720;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 10 : 14),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: _WebSeriesSearchField(
-                controller: searchController,
-                seriesSuggestions: seriesSuggestions,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => onSearch(),
-                decoration: InputDecoration(
-                  isDense: compact,
-                  labelText: '検索',
-                  hintText: 'artist:"作家名"  type:pdf  #tag  untagged',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: compact
-                      ? IconButton(
-                          onPressed: isLoading ? null : onSearch,
-                          icon: const Icon(Icons.arrow_forward),
-                        )
-                      : null,
-                ),
-              ),
+    final compact = MediaQuery.sizeOf(context).width < Breakpoint.medium;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Expanded(
+          child: LabeledField(label: '検索', child: _WebSeriesSearchField(
+            controller: searchController,
+            seriesSuggestions: seriesSuggestions,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => onSearch(),
+            decoration: InputDecoration(
+              label: FieldLabel('検索'),
+              hintText: 'artist:"作家名"  type:pdf  #tag  untagged',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: compact
+                  ? IconButton(
+                      tooltip: '検索',
+                      onPressed: isLoading ? null : onSearch,
+                      icon: const Icon(Icons.arrow_forward),
+                    )
+                  : null,
             ),
-            if (!compact) ...<Widget>[
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: isLoading ? null : onSearch,
-                child: const Text('検索'),
-              ),
-            ],
-          ],
+          )),
         ),
-      ),
+        if (!compact) ...<Widget>[
+          const SizedBox(width: Space.x8),
+          OutlinedButton(
+            onPressed: isLoading ? null : onSearch,
+            child: const Text('検索'),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -5133,7 +4649,7 @@ class _WebSeriesSearchFieldState extends State<_WebSeriesSearchField> {
           alignment: Alignment.topLeft,
           child: Material(
             elevation: 6,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(Corner.x8),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420, maxHeight: 260),
               child: ListView.builder(
@@ -5143,7 +4659,6 @@ class _WebSeriesSearchFieldState extends State<_WebSeriesSearchField> {
                 itemBuilder: (context, index) {
                   final value = values[index];
                   return ListTile(
-                    dense: true,
                     leading: const Icon(Icons.collections_bookmark_outlined),
                     title: Text(value),
                     onTap: () => onSelected(value),
@@ -5210,24 +4725,6 @@ String _formatBrowseDateTime(DateTime? value) {
   final two = (int number) => number.toString().padLeft(2, '0');
   return '${local.year}/${two(local.month)}/${two(local.day)} '
       '${two(local.hour)}:${two(local.minute)}';
-}
-
-String _formatBrowseBytes(int? bytes) {
-  if (bytes == null) {
-    return '未取得';
-  }
-  if (bytes < 1024) {
-    return '$bytes B';
-  }
-  const units = <String>['KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var index = -1;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  final digits = value >= 100 ? 0 : 1;
-  return '${value.toStringAsFixed(digits)} ${units[index]}';
 }
 
 MediaKind _entryMediaKind(WebRemoteEntry entry) {
@@ -5305,7 +4802,7 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -5318,15 +4815,15 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('タグ名を変更'),
-        content: TextField(
+        content: LabeledField(label: '新しいタグ名', child: TextField(
           controller: controller,
           autofocus: true,
           decoration: const InputDecoration(
-            labelText: '新しいタグ名',
+            label: FieldLabel('新しいタグ名'),
             helperText: '同名タグがある場合は関連付けを統合します。',
           ),
           onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
-        ),
+        )),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
@@ -5356,6 +4853,7 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
             child: const Text('キャンセル'),
           ),
           FilledButton(
+            style: dangerButtonStyle(context),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('削除'),
           ),
@@ -5381,13 +4879,15 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(context.pageMargin),
           child: Column(
             children: <Widget>[
-              DropdownButtonFormField<TagCategory>(
+              LabeledField(label: 'カテゴリ', child: DropdownButtonFormField<TagCategory>(
+                isExpanded: true,
+                style: context.text.bodyLarge,
                 key: ValueKey<TagCategory>(_category),
                 initialValue: _category,
-                decoration: const InputDecoration(labelText: 'カテゴリ'),
+                decoration: const InputDecoration(label: FieldLabel('カテゴリ')),
                 items: TagCategory.values
                     .map(
                       (value) => DropdownMenuItem<TagCategory>(
@@ -5403,12 +4903,12 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
                         setState(() => _category = value);
                         _reload();
                       },
-              ),
-              const SizedBox(height: 12),
-              TextField(
+              )),
+              const SizedBox(height: Space.x24),
+              LabeledField(label: 'タグを検索', child: TextField(
                 controller: _searchController,
                 decoration: InputDecoration(
-                  labelText: 'タグを検索',
+                  label: FieldLabel('タグを検索'),
                   suffixIcon: IconButton(
                     tooltip: '検索',
                     onPressed: _busy ? null : _reload,
@@ -5416,14 +4916,16 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
                   ),
                 ),
                 onSubmitted: (_) => _reload(),
-              ),
-              const SizedBox(height: 12),
+              )),
+              const SizedBox(height: Space.x12),
               Expanded(
                 child: FutureBuilder<List<WebRemoteTagRecord>>(
                   future: _tagsFuture,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
+                      return const SingleChildScrollView(
+                        child: SkeletonList(label: 'タグを読み込み中'),
+                      );
                     }
                     if (snapshot.hasError) {
                       return Center(
@@ -5446,7 +4948,7 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
                             _tagCategoryLabel(record.tag.category),
                           ),
                           trailing: Wrap(
-                            spacing: 2,
+                            spacing: Space.x4,
                             children: <Widget>[
                               IconButton(
                                 tooltip: '名前を変更',
@@ -5474,194 +4976,10 @@ class _WebTagManagementPageState extends State<WebTagManagementPage> {
   }
 }
 
-Color _entryAccentColor(WebRemoteEntry entry) {
-  if (entry.isFolder) {
-    return const Color(0xFF94A7BD);
-  }
-  const palette = <Color>[
-    Color(0xFFD0A2A5),
-    Color(0xFFD4B18E),
-    Color(0xFFBF97C9),
-    Color(0xFF96A9CC),
-    Color(0xFF95B69A),
-  ];
-  final index = (entry.stableId.hashCode & 0x7fffffff) % palette.length;
-  return palette[index];
-}
-
-class _BrowserDisplayModeCard extends StatelessWidget {
-  final _WebBrowserDisplayMode mode;
-  final ValueChanged<_WebBrowserDisplayMode> onChanged;
-
-  const _BrowserDisplayModeCard({required this.mode, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.of(context).size.width < 720;
-    const selectableModes = <_WebBrowserDisplayMode>[
-      _WebBrowserDisplayMode.tile,
-      _WebBrowserDisplayMode.threeUp,
-    ];
-    final selectedMode = selectableModes.contains(mode)
-        ? mode
-        : _WebBrowserDisplayMode.tile;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 12 : 14),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            Text(
-              '表示モード',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            SegmentedButton<_WebBrowserDisplayMode>(
-              showSelectedIcon: false,
-              segments: selectableModes
-                  .map(
-                    (candidate) => ButtonSegment<_WebBrowserDisplayMode>(
-                      value: candidate,
-                      icon: Icon(candidate.icon),
-                      label: Text(
-                        compact ? candidate.compactLabel : candidate.label,
-                      ),
-                    ),
-                  )
-                  .toList(growable: false),
-              selected: <_WebBrowserDisplayMode>{selectedMode},
-              onSelectionChanged: (selection) {
-                final next = selection.firstOrNull;
-                if (next != null) {
-                  onChanged(next);
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EntryCard extends StatelessWidget {
-  final WebRemoteApiClient? client;
-  final WebRemoteEntry entry;
-  final bool selected;
-  final bool selectionMode;
-  final bool batchSelected;
-  final VoidCallback onTap;
-  final String Function(String raw) folderName;
-  final Future<void> Function(String query)? onApplyTagQuery;
-
-  const _EntryCard({
-    super.key,
-    required this.client,
-    required this.entry,
-    required this.selected,
-    required this.selectionMode,
-    required this.batchSelected,
-    required this.onTap,
-    required this.folderName,
-    this.onApplyTagQuery,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 920;
-    final accent = _entryAccentColor(entry);
-    final borderColor = selected
-        ? Color.lerp(accent, const Color(0xFF4B2B33), 0.30)!
-        : accent.withOpacity(0.58);
-    final backgroundColor = selected
-        ? const Color(0xFFFDF7F4)
-        : const Color(0xFFF7F0EC);
-
-    final preview = _EntryThumbnailStack(
-      client: client,
-      entry: entry,
-      accent: accent,
-      compact: compact,
-    );
-    final details = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        _EntryTitleBand(entry: entry, accent: accent, selected: selected),
-        const SizedBox(height: 8),
-        _EntryMetadataSummary(
-          client: client,
-          entry: entry,
-          accent: accent,
-          folderName: folderName,
-          onApplyTagQuery: onApplyTagQuery,
-        ),
-      ],
-    );
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: borderColor, width: selected ? 1.6 : 1),
-            boxShadow: _webPerformance.reduceEffects ? const [] : <BoxShadow>[
-              BoxShadow(
-                color: accent.withOpacity(selected ? 0.18 : 0.10),
-                blurRadius: selected ? 24 : 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Align(alignment: Alignment.centerLeft, child: preview),
-                    const SizedBox(height: 16),
-                    details,
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    preview,
-                    const SizedBox(width: 22),
-                    Expanded(child: details),
-                    const SizedBox(width: 12),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Icon(
-                        selectionMode && !entry.isFolder
-                            ? (batchSelected
-                                  ? Icons.check_circle
-                                  : Icons.circle_outlined)
-                            : (entry.isFolder
-                                  ? Icons.arrow_forward
-                                  : Icons.chevron_right),
-                        color: const Color(0xFF6E5354),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-      ),
-    );
-  }
-}
-
 class _EntrySingleTileCard extends StatelessWidget {
   final WebRemoteApiClient? client;
   final WebRemoteEntry entry;
+  final bool compact;
   final bool selected;
   final bool selectionMode;
   final bool batchSelected;
@@ -5672,1215 +4990,85 @@ class _EntrySingleTileCard extends StatelessWidget {
     super.key,
     required this.client,
     required this.entry,
-    required this.selected,
-    required this.selectionMode,
-    required this.batchSelected,
-    required this.onTap,
-    required this.folderName,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.of(context).size.width < 720;
-    final accent = _entryAccentColor(entry);
-    final borderColor = selected
-        ? Color.lerp(accent, Colors.white, 0.24) ?? accent
-        : Colors.white.withOpacity(0.10);
-    final backgroundColor = selected
-        ? Theme.of(context).colorScheme.primaryContainer
-        : const Color(0xFF131922);
-    final folderLabel = folderName(entry.folderRaw);
-    final updatedLabel = _formatBrowseDateTime(entry.modifiedAt);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: EdgeInsets.all(compact ? 12 : 16),
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: borderColor, width: selected ? 1.8 : 1),
-            boxShadow: _webPerformance.reduceEffects ? const [] : <BoxShadow>[
-              BoxShadow(
-                color: accent.withOpacity(selected ? 0.16 : 0.08),
-                blurRadius: selected ? 24 : 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _RemoteThumbnail(
-                client: client,
-                entry: entry,
-                width: compact ? 122 : 164,
-                height: compact ? 174 : 228,
-                borderRadius: 18,
-                backgroundColor: const Color(0xFF0E141C),
-              ),
-              SizedBox(width: compact ? 12 : 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: accent.withOpacity(0.88),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.picture_as_pdf_outlined,
-                                size: 14,
-                                color: Color(0xFF2E2323),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'PDF',
-                                style: TextStyle(
-                                  color: Color(0xFF2E2323),
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: Text(
-                            folderLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _entryDisplayTitle(entry),
-                      maxLines: compact ? 3 : 4,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: compact ? 18 : 22,
-                        fontWeight: FontWeight.w800,
-                        height: 1.18,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      updatedLabel,
-                      style: const TextStyle(
-                        color: Colors.white60,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'クリックで詳細表示・閲覧へ進みます',
-                      style: TextStyle(
-                        color: accent.withOpacity(0.90),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selectionMode && !entry.isFolder)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Icon(
-                    batchSelected ? Icons.check_circle : Icons.circle_outlined,
-                    color: batchSelected
-                        ? Colors.lightBlueAccent
-                        : Colors.white70,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EntryGridTileCard extends StatelessWidget {
-  final WebRemoteApiClient? client;
-  final WebRemoteEntry entry;
-  final bool selected;
-  final bool selectionMode;
-  final bool batchSelected;
-  final VoidCallback onTap;
-
-  const _EntryGridTileCard({
-    super.key,
-    required this.client,
-    required this.entry,
-    required this.selected,
-    required this.selectionMode,
-    required this.batchSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = _entryAccentColor(entry);
-    final borderColor = selected
-        ? Color.lerp(accent, Colors.white, 0.22) ?? accent
-        : Colors.white.withOpacity(0.10);
-    final shadowColor = accent.withOpacity(selected ? 0.14 : 0.08);
-    final radius = BorderRadius.circular(18);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0E141C),
-            borderRadius: radius,
-            border: Border.all(color: borderColor, width: selected ? 1.8 : 1),
-            boxShadow: _webPerformance.reduceEffects ? const [] : <BoxShadow>[
-              BoxShadow(
-                color: shadowColor,
-                blurRadius: selected ? 20 : 14,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Stack(
-            children: <Widget>[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(17),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return _RemoteThumbnail(
-                      client: client,
-                      entry: entry,
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
-                      borderRadius: 17,
-                      backgroundColor: const Color(0xFF0E141C),
-                    );
-                  },
-                ),
-              ),
-              if (selectionMode && !entry.isFolder)
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Icon(
-                    batchSelected ? Icons.check_circle : Icons.circle_outlined,
-                    color: batchSelected
-                        ? Colors.lightBlueAccent
-                        : Colors.white,
-                    shadows: const <Shadow>[
-                      Shadow(color: Colors.black54, blurRadius: 4),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EntryTitleBand extends StatelessWidget {
-  final WebRemoteEntry entry;
-  final Color accent;
-  final bool selected;
-
-  const _EntryTitleBand({
-    required this.entry,
-    required this.accent,
-    required this.selected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.of(context).size.width < 560;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: selected ? accent : accent.withOpacity(0.84),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Text(
-        _entryDisplayTitle(entry),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: compact ? 22 : 28,
-          fontWeight: FontWeight.w800,
-          height: 1.04,
-        ),
-      ),
-    );
-  }
-}
-
-class _EntryThumbnailStack extends StatelessWidget {
-  final WebRemoteApiClient? client;
-  final WebRemoteEntry entry;
-  final Color accent;
-  final bool compact;
-
-  const _EntryThumbnailStack({
-    required this.client,
-    required this.entry,
-    required this.accent,
     required this.compact,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final veryCompact = MediaQuery.of(context).size.width < 560;
-    final width = veryCompact
-        ? 172.0
-        : compact
-        ? 206.0
-        : 250.0;
-    final height = veryCompact
-        ? 196.0
-        : compact
-        ? 230.0
-        : 280.0;
-    final thumbWidth = veryCompact
-        ? 110.0
-        : compact
-        ? 134.0
-        : 164.0;
-    final thumbHeight = veryCompact
-        ? 150.0
-        : compact
-        ? 188.0
-        : 228.0;
-
-    if (entry.isFolder) {
-      return _FolderPreviewPanel(
-        client: client,
-        entry: entry,
-        accent: accent,
-        width: width,
-        height: height,
-      );
-    }
-
-    Widget panel({
-      required double left,
-      required double top,
-      required double angle,
-      required Color color,
-    }) {
-      return Positioned(
-        left: left,
-        top: top,
-        child: Transform.rotate(
-          angle: angle,
-          child: Container(
-            width: thumbWidth,
-            height: thumbHeight,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          panel(
-            left: veryCompact ? 10 : 18,
-            top: veryCompact ? 12 : 18,
-            angle: -0.06,
-            color: const Color(0xFF2A2734),
-          ),
-          panel(
-            left: veryCompact ? 28 : 48,
-            top: veryCompact ? 8 : 12,
-            angle: 0.03,
-            color: const Color(0xFF242230),
-          ),
-          panel(
-            left: veryCompact ? 46 : 78,
-            top: veryCompact ? 4 : 6,
-            angle: -0.02,
-            color: const Color(0xFF1D1B29),
-          ),
-          Positioned(
-            left: veryCompact ? 52 : 84,
-            top: veryCompact ? 22 : 38,
-            child: _RemoteThumbnail(
-              client: client,
-              entry: entry,
-              width: thumbWidth,
-              height: thumbHeight,
-              borderRadius: 10,
-              backgroundColor: const Color(0xFF151721),
-            ),
-          ),
-          Positioned(
-            left: 10,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              height: 18,
-              decoration: BoxDecoration(
-                color: accent.withOpacity(0.30),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FolderPreviewPanel extends StatefulWidget {
-  final WebRemoteApiClient? client;
-  final WebRemoteEntry entry;
-  final Color accent;
-  final double width;
-  final double height;
-
-  const _FolderPreviewPanel({
-    required this.client,
-    required this.entry,
-    required this.accent,
-    required this.width,
-    required this.height,
-  });
-
-  @override
-  State<_FolderPreviewPanel> createState() => _FolderPreviewPanelState();
-}
-
-class _FolderPreviewPanelState extends State<_FolderPreviewPanel> {
-  Future<List<WebRemoteEntry>>? _previewFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshPreview();
-  }
-
-  @override
-  void didUpdateWidget(covariant _FolderPreviewPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.stableId != widget.entry.stableId ||
-        oldWidget.client != widget.client) {
-      _refreshPreview();
-    }
-  }
-
-  void _refreshPreview() {
-    final client = widget.client;
-    final folderRaw = (widget.entry.fullPath ?? widget.entry.entryId).trim();
-    if (client == null || folderRaw.isEmpty) {
-      _previewFuture = null;
-      return;
-    }
-    _previewFuture = _loadPreview(client, folderRaw);
-  }
-
-  Future<List<WebRemoteEntry>> _loadPreview(
-    WebRemoteApiClient client,
-    String folderRaw,
-  ) async {
-    final children = await client.listFolderChildren(folderRaw, limit: 24);
-    final mediaEntries = children.where((entry) => !entry.isFolder).toList();
-    mediaEntries.sort((left, right) {
-      final leftModified = left.modifiedAt?.millisecondsSinceEpoch ?? 0;
-      final rightModified = right.modifiedAt?.millisecondsSinceEpoch ?? 0;
-      final modifiedCompare = rightModified.compareTo(leftModified);
-      if (modifiedCompare != 0) {
-        return modifiedCompare;
-      }
-      return left.displayName.toLowerCase().compareTo(
-        right.displayName.toLowerCase(),
-      );
-    });
-    return mediaEntries.take(3).toList(growable: false);
-  }
-
-  Widget _frame(Widget child) {
-    return Container(
-      width: widget.width,
-      height: widget.height,
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF171A23),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(child: child),
-          Positioned(
-            left: 0,
-            top: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: widget.accent.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.folder_open, size: 14, color: Color(0xFF352324)),
-                  SizedBox(width: 4),
-                  Text(
-                    'フォルダ',
-                    style: TextStyle(
-                      color: Color(0xFF352324),
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _placeholder({Widget? child}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF242633),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      alignment: Alignment.center,
-      child:
-          child ??
-          const Icon(Icons.insert_drive_file_outlined, color: Colors.white38),
-    );
-  }
-
-  Widget _grid(List<WebRemoteEntry> entries) {
-    final lead = entries.first;
-    final second = entries.length > 1 ? entries[1] : null;
-    final third = entries.length > 2 ? entries[2] : null;
-
-    return _frame(
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final gap = constraints.maxWidth < 190 ? 6.0 : 8.0;
-          final mainWidth = constraints.maxWidth * 0.58;
-          final sideWidth = (constraints.maxWidth - mainWidth - gap).clamp(
-            0.0,
-            constraints.maxWidth,
-          );
-          final sideHeight = ((constraints.maxHeight - gap) / 2).clamp(
-            0.0,
-            constraints.maxHeight,
-          );
-
-          return Row(
-            children: <Widget>[
-              _RemoteThumbnail(
-                key: ValueKey<String>('folder-main-${lead.stableId}'),
-                client: widget.client,
-                entry: lead,
-                width: mainWidth,
-                height: constraints.maxHeight,
-                borderRadius: 12,
-                backgroundColor: const Color(0xFF12141B),
-              ),
-              SizedBox(width: gap),
-              SizedBox(
-                width: sideWidth,
-                child: Column(
-                  children: <Widget>[
-                    if (second != null)
-                      _RemoteThumbnail(
-                        key: ValueKey<String>(
-                          'folder-side-a-${second.stableId}',
-                        ),
-                        client: widget.client,
-                        entry: second,
-                        width: sideWidth,
-                        height: sideHeight,
-                        borderRadius: 12,
-                        backgroundColor: const Color(0xFF12141B),
-                      )
-                    else
-                      SizedBox(
-                        width: sideWidth,
-                        height: sideHeight,
-                        child: _placeholder(),
-                      ),
-                    SizedBox(height: gap),
-                    if (third != null)
-                      _RemoteThumbnail(
-                        key: ValueKey<String>(
-                          'folder-side-b-${third.stableId}',
-                        ),
-                        client: widget.client,
-                        entry: third,
-                        width: sideWidth,
-                        height: sideHeight,
-                        borderRadius: 12,
-                        backgroundColor: const Color(0xFF12141B),
-                      )
-                    else
-                      SizedBox(
-                        width: sideWidth,
-                        height: sideHeight,
-                        child: _placeholder(
-                          child: const Icon(
-                            Icons.picture_as_pdf_outlined,
-                            color: Colors.white38,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final future = _previewFuture;
-    if (future == null) {
-      return _frame(
-        _placeholder(
-          child: const Icon(
-            Icons.folder_copy_outlined,
-            size: 42,
-            color: Colors.white60,
-          ),
-        ),
-      );
-    }
-
-    return FutureBuilder<List<WebRemoteEntry>>(
-      future: future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _frame(
-            const Center(
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          );
-        }
-        final entries = snapshot.data ?? const <WebRemoteEntry>[];
-        if (entries.isEmpty) {
-          return _frame(
-            _placeholder(
-              child: const Icon(
-                Icons.folder_copy_outlined,
-                size: 42,
-                color: Colors.white60,
-              ),
-            ),
-          );
-        }
-        return _grid(entries);
-      },
-    );
-  }
-}
-
-class _EntryMetadataSummary extends StatefulWidget {
-  final WebRemoteApiClient? client;
-  final WebRemoteEntry entry;
-  final Color accent;
-  final String Function(String raw) folderName;
-  final Future<void> Function(String query)? onApplyTagQuery;
-
-  const _EntryMetadataSummary({
-    required this.client,
-    required this.entry,
-    required this.accent,
+    required this.selected,
+    required this.selectionMode,
+    required this.batchSelected,
+    required this.onTap,
     required this.folderName,
-    this.onApplyTagQuery,
   });
 
-  @override
-  State<_EntryMetadataSummary> createState() => _EntryMetadataSummaryState();
-}
+  // The cover keeps the size the host has already cached thumbnails for.
+  static Size _coverSize(bool compact) =>
+      compact ? const Size(122, 174) : const Size(164, 228);
 
-class _EntryMetadataSummaryState extends State<_EntryMetadataSummary> {
-  late Future<_EntrySummaryData> _summaryFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _summaryFuture = _loadSummary();
+  static double heightOf(BuildContext context, bool compact) {
+    final scale = MediaQuery.textScalerOf(context).scale(TypeSize.x16) / TypeSize.x16;
+    // Four title lines and three detail lines.
+    final text = (4 * 24 + 3 * 20) * scale + Space.x8;
+    return max(_coverSize(compact).height, text.ceilToDouble()) + Space.x16 * 2;
   }
 
   @override
-  void didUpdateWidget(covariant _EntryMetadataSummary oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.stableId != widget.entry.stableId ||
-        oldWidget.client != widget.client) {
-      _summaryFuture = _loadSummary();
-    }
-  }
-
-  Future<_EntrySummaryData> _loadSummary() async {
-    if (widget.entry.isFolder ||
-        widget.client == null ||
-        !widget.entry.hasMediaId) {
-      return _EntrySummaryData.forFolder(widget.entry);
-    }
-
-    final mediaId = widget.entry.resolvedMediaId!;
-    final metaFuture = widget.client!.fetchMediaMeta(mediaId);
-    final tagsFuture = widget.client!.fetchItemTags(mediaId);
-    final meta = await metaFuture;
-    final tags = await tagsFuture;
-    return _EntrySummaryData.fromRemoteData(
-      entry: widget.entry,
-      meta: meta,
-      tags: tags,
-    );
-  }
-
-  Widget _badge(IconData icon, String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF4E3DE),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: widget.accent.withOpacity(0.36)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, size: 15, color: const Color(0xFF654A4B)),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 220),
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFF4C3838),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _row(String label, String value, {int maxLines = 1}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+  Widget build(BuildContext context) {
+    final cover = _coverSize(compact);
+    return PressableCard(
+      onTap: onTap,
+      selected: selectionMode ? batchSelected : selected,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(
-            width: 86,
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: Color(0xFF5D4747),
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-              ),
-            ),
+          _RemoteThumbnail(
+            client: client,
+            entry: entry,
+            width: cover.width,
+            height: cover.height,
+            borderRadius: Corner.x8,
           ),
+          const SizedBox(width: Space.x16),
           Expanded(
-            child: Text(
-              value,
-              maxLines: maxLines,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFF3E2E2E),
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tag(Tag tag) {
-    final onPressed = widget.onApplyTagQuery;
-    final label = tag.name.trim();
-    if (label.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    if (onPressed == null) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xFF908E95),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
-          ),
-        ),
-      );
-    }
-    return ActionChip(
-      onPressed: () => onPressed(WebSearchParser.formatTagQuery(tag)),
-      backgroundColor: const Color(0xFF908E95),
-      side: BorderSide.none,
-      label: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-          fontSize: 12,
-        ),
-      ),
-    );
-  }
-
-  Widget _loadingBody(String folderLabel) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: widget.accent.withOpacity(0.36),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: const Text(
-            'メタデータを読み込み中...',
-            style: TextStyle(
-              color: Color(0xFF4F393A),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            _badge(
-              widget.entry.isFolder
-                  ? Icons.folder_outlined
-                  : widget.entry.isPdf
-                  ? Icons.picture_as_pdf_outlined
-                  : Icons.image_outlined,
-              widget.entry.isFolder
-                  ? 'フォルダ'
-                  : widget.entry.isPdf
-                  ? 'PDF'
-                  : '画像',
-            ),
-            _badge(Icons.folder_open_outlined, folderLabel),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _errorBody(String folderLabel, Object error) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: widget.accent.withOpacity(0.36),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: const Text(
-            'メタデータの読み込みに失敗しました',
-            style: TextStyle(
-              color: Color(0xFF4F393A),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            _badge(
-              widget.entry.isPdf
-                  ? Icons.picture_as_pdf_outlined
-                  : Icons.image_outlined,
-              widget.entry.isPdf ? 'PDF' : '画像',
-            ),
-            _badge(Icons.folder_open_outlined, folderLabel),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Text(
-          error.toString(),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.red.shade400,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _contentBody(_EntrySummaryData data) {
-    final folderLabel = widget.folderName(widget.entry.folderRaw);
-    final badges = <Widget>[
-      _badge(
-        widget.entry.isFolder
-            ? Icons.folder_outlined
-            : widget.entry.isPdf
-            ? Icons.picture_as_pdf_outlined
-            : Icons.image_outlined,
-        data.mediaType,
-      ),
-      _badge(Icons.folder_open_outlined, folderLabel),
-    ];
-    if (data.pageInfo != null) {
-      badges.add(_badge(Icons.menu_book_outlined, data.pageInfo!));
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: widget.accent.withOpacity(0.36),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Text(
-            data.subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF4F393A),
-              fontWeight: FontWeight.w800,
-              fontSize: 16,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: badges),
-        const SizedBox(height: 14),
-        if (data.isFolder) ...<Widget>[
-          _row('場所', data.location, maxLines: 2),
-          _row('更新', data.updatedAt),
-          const SizedBox(height: 8),
-          const Text(
-            'タップするとこのフォルダを開きます',
-            style: TextStyle(
-              color: Color(0xFF6E5959),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ] else ...<Widget>[
-          _row('作家', data.artist),
-          _row('シリーズ', data.series),
-          _row('種別', data.mediaType),
-          _row('言語', data.language),
-          _row('保存先', data.location, maxLines: 2),
-          const SizedBox(height: 8),
-          const Text(
-            'タグ',
-            style: TextStyle(
-              color: Color(0xFF5D4747),
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (data.tags.isEmpty)
-            const Text(
-              'タグはまだありません',
-              style: TextStyle(
-                color: Color(0xFF6E5959),
-                fontWeight: FontWeight.w600,
-              ),
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                for (final tag in data.tags) _tag(tag),
-                if (data.extraTagCount > 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF908E95),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '+${data.extraTagCount}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
+                Text(
+                  _entryDisplayTitle(entry),
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.titleSmall,
+                ),
+                const SizedBox(height: Space.x8),
+                Text(
+                  folderName(entry.folderRaw),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodySmall,
+                ),
+                Text(
+                  entry.isFolder
+                      ? 'フォルダ'
+                      : entry.isPdf
+                      ? 'PDF'
+                      : '画像',
+                  style: context.text.bodySmall,
+                ),
+                Text(
+                  _formatBrowseDateTime(entry.modifiedAt),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodySmall,
+                ),
               ],
             ),
+          ),
+          if (selectionMode && !entry.isFolder)
+            Icon(
+              batchSelected ? Icons.check_circle : Icons.circle_outlined,
+              color: batchSelected
+                  ? context.colors.primaryText
+                  : context.colors.textSub,
+            ),
         ],
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 14,
-          runSpacing: 8,
-          children: <Widget>[
-            Text(
-              data.updatedAt,
-              style: TextStyle(
-                color: Color.lerp(widget.accent, const Color(0xFF7D5858), 0.20),
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-              ),
-            ),
-            Text(
-              data.sizeLabel,
-              style: const TextStyle(
-                color: Color(0xFF6E5959),
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final folderLabel = widget.folderName(widget.entry.folderRaw);
-    return FutureBuilder<_EntrySummaryData>(
-      future: _summaryFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _loadingBody(folderLabel);
-        }
-        if (snapshot.hasError) {
-          return _errorBody(folderLabel, snapshot.error!);
-        }
-        final data = snapshot.data ?? _EntrySummaryData.forFolder(widget.entry);
-        return _contentBody(data);
-      },
-    );
-  }
-}
-
-class _EntrySummaryData {
-  final bool isFolder;
-  final String subtitle;
-  final String artist;
-  final String series;
-  final String mediaType;
-  final String language;
-  final String location;
-  final String updatedAt;
-  final String sizeLabel;
-  final String? pageInfo;
-  final List<Tag> tags;
-  final int extraTagCount;
-
-  const _EntrySummaryData({
-    required this.isFolder,
-    required this.subtitle,
-    required this.artist,
-    required this.series,
-    required this.mediaType,
-    required this.language,
-    required this.location,
-    required this.updatedAt,
-    required this.sizeLabel,
-    required this.pageInfo,
-    required this.tags,
-    required this.extraTagCount,
-  });
-
-  factory _EntrySummaryData.forFolder(WebRemoteEntry entry) {
-    final location = (entry.fullPath ?? entry.entryId).trim();
-    return _EntrySummaryData(
-      isFolder: true,
-      subtitle: 'Open folder',
-      artist: '未設定',
-      series: '未設定',
-      mediaType: 'フォルダ',
-      language: '未設定',
-      location: location.isEmpty ? entry.folderRaw : location,
-      updatedAt: _formatBrowseDateTime(entry.modifiedAt),
-      sizeLabel: '-',
-      pageInfo: null,
-      tags: const <Tag>[],
-      extraTagCount: 0,
-    );
-  }
-
-  factory _EntrySummaryData.fromRemoteData({
-    required WebRemoteEntry entry,
-    required WebRemoteMediaMeta meta,
-    required List<Tag> tags,
-  }) {
-    List<String> valuesFor(TagCategory category) {
-      final seen = <String>{};
-      final out = <String>[];
-      for (final tag in tags) {
-        if (tag.category != category) {
-          continue;
-        }
-        final value = tag.name.trim();
-        if (value.isEmpty || !seen.add(value.toLowerCase())) {
-          continue;
-        }
-        out.add(value);
-      }
-      return out;
-    }
-
-    String joinOrFallback(List<String> values, {String fallback = '未設定'}) {
-      if (values.isEmpty) {
-        return fallback;
-      }
-      return values.take(2).join(' / ');
-    }
-
-    String resolveLanguage(List<Tag> values) {
-      final normalized = values
-          .map((tag) => tag.name.trim().toLowerCase())
-          .where((name) => name.isNotEmpty)
-          .toList(growable: false);
-      bool hasLanguage(Iterable<String> keywords) {
-        return normalized.any(
-          (name) => keywords.any((keyword) => name.contains(keyword)),
-        );
-      }
-
-      if (hasLanguage(const <String>['japanese'])) {
-        return '日本語';
-      }
-      if (hasLanguage(const <String>['english'])) {
-        return '英語';
-      }
-      if (hasLanguage(const <String>['chinese'])) {
-        return '中国語';
-      }
-      if (hasLanguage(const <String>['korean'])) {
-        return '韓国語';
-      }
-      return '未設定';
-    }
-
-    final artists = valuesFor(TagCategory.artist);
-    final seriesValues = valuesFor(TagCategory.series);
-    final mediaTypeValues = valuesFor(TagCategory.mediaType);
-    final tagCandidates = <Tag>[];
-    final seenTags = <String>{};
-    for (final tag in tags) {
-      if (tag.category == TagCategory.mediaType) {
-        continue;
-      }
-      final label = tag.name.trim();
-      final key = '${tag.category.name}\u0000${label.toLowerCase()}';
-      if (label.isEmpty || !seenTags.add(key)) {
-        continue;
-      }
-      tagCandidates.add(Tag(name: label, category: tag.category));
-    }
-
-    final subtitle =
-        artists.firstOrNull ??
-        seriesValues.firstOrNull ??
-        (entry.folderRaw.trim().isEmpty
-            ? _entryDisplayTitle(entry)
-            : entry.folderRaw);
-    final pageInfo =
-        entry.isPdf && meta.pageCount != null && meta.pageCount! > 0
-        ? '${meta.pageCount} pages'
-        : null;
-
-    return _EntrySummaryData(
-      isFolder: false,
-      subtitle: subtitle,
-      artist: joinOrFallback(artists),
-      series: joinOrFallback(seriesValues),
-      mediaType:
-          mediaTypeValues.firstOrNull ??
-          (entry.isPdf
-              ? 'PDF'
-              : entry.isImage
-              ? '画像'
-              : 'メディア'),
-      language: resolveLanguage(tags),
-      location: entry.folderRaw,
-      updatedAt: _formatBrowseDateTime(meta.modifiedAt ?? entry.modifiedAt),
-      sizeLabel: _formatBrowseBytes(meta.sizeBytes ?? entry.sizeBytes),
-      pageInfo: pageInfo,
-      tags: tagCandidates.take(9).toList(growable: false),
-      extraTagCount: tagCandidates.length > 9 ? tagCandidates.length - 9 : 0,
+      ),
     );
   }
 }
@@ -6895,7 +5083,11 @@ class WebMediaDetailView extends StatefulWidget {
   final Future<void> Function(String query) onApplyTagQuery;
   final Future<void> Function(String editableName) onRenameRequested;
   final Future<void> Function() onDeleteRequested;
-  final VoidCallback? onOpenPdfViewerPage;
+  final void Function(int? page)? onOpenPdfViewerPage;
+  final VoidCallback onClose;
+
+  /// Beside the list rather than on a page of its own.
+  final bool inPane;
 
   const WebMediaDetailView({
     super.key,
@@ -6909,6 +5101,8 @@ class WebMediaDetailView extends StatefulWidget {
     required this.onRenameRequested,
     required this.onDeleteRequested,
     this.onOpenPdfViewerPage,
+    required this.onClose,
+    this.inPane = false,
   });
 
   @override
@@ -6921,7 +5115,6 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
   late Future<List<WebRemoteTagRecord>> _tagsFuture;
   late Future<WebRemoteMediaMeta> _metaFuture;
   late Future<Uint8List> _imageFuture;
-  Uint8List? _pdfPageBytes;
   MemoryImage? _pdfPageImageProvider;
   String? _pdfPageError;
   int _pdfPageNo = 1;
@@ -6998,7 +5191,6 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
       );
       _metaFuture = Future<WebRemoteMediaMeta>.error(missingMediaIdError);
       _imageFuture = Future<Uint8List>.error(missingMediaIdError);
-      _pdfPageBytes = null;
       _pdfPageError = missingMediaIdError.toString();
       _pdfPageNo = 1;
       _pdfTotalPages = null;
@@ -7010,7 +5202,6 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
     _imageFuture = widget.entry.isPdf
         ? Future<Uint8List>.value(Uint8List(0))
         : widget.client.fetchImageDownload(mediaId);
-    _pdfPageBytes = null;
     _pdfPageError = null;
     _pdfPageNo = 1;
     _pdfTotalPages = null;
@@ -7086,7 +5277,6 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
       _clearPdfPreviewImage();
       setState(() {
         _pdfPageNo = pageNo;
-        _pdfPageBytes = bytes;
         _pdfPageImageProvider = MemoryImage(bytes);
       });
     } catch (error, stackTrace) {
@@ -7160,7 +5350,7 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(errorSnackBar(error.toString()));
     }
   }
 
@@ -7180,15 +5370,15 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('名前を変更'),
-        content: TextField(
+        content: LabeledField(label: '新しい名前', child: TextField(
           controller: controller,
           autofocus: true,
           decoration: const InputDecoration(
-            labelText: '新しい名前',
+            label: FieldLabel('新しい名前'),
             helperText: '拡張子は維持されます。',
           ),
           onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
-        ),
+        )),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
@@ -7220,6 +5410,7 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
             child: const Text('キャンセル'),
           ),
           FilledButton(
+            style: dangerButtonStyle(context),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('完全に削除'),
           ),
@@ -7241,9 +5432,11 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              DropdownButtonFormField<TagCategory>(
+              LabeledField(label: 'カテゴリ', child: DropdownButtonFormField<TagCategory>(
+                isExpanded: true,
+                style: context.text.bodyLarge,
                 initialValue: category,
-                decoration: const InputDecoration(labelText: 'カテゴリ'),
+                decoration: const InputDecoration(label: FieldLabel('カテゴリ')),
                 items: TagCategory.values
                     .map(
                       (value) => DropdownMenuItem<TagCategory>(
@@ -7255,16 +5448,16 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
                 onChanged: (value) {
                   if (value != null) setDialogState(() => category = value);
                 },
-              ),
-              const SizedBox(height: 12),
-              TextField(
+              )),
+              const SizedBox(height: Space.x24),
+              LabeledField(label: 'タグ名', child: TextField(
                 controller: controller,
                 autofocus: true,
-                decoration: const InputDecoration(labelText: 'タグ名'),
+                decoration: const InputDecoration(label: FieldLabel('タグ名')),
                 onSubmitted: (value) => Navigator.of(
                   dialogContext,
                 ).pop(Tag(name: value.trim(), category: category)),
-              ),
+              )),
             ],
           ),
           actions: <Widget>[
@@ -7308,7 +5501,7 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
 
   Widget _detailRow(String label, String value, {bool selectable = false}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: Space.x8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -7316,9 +5509,9 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
             width: 56,
             child: Text(
               label,
-              style: const TextStyle(
-                color: Colors.white60,
-                fontWeight: FontWeight.w600,
+              style: TextStyle(
+                color: context.colors.textSub,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -7326,396 +5519,432 @@ class _WebMediaDetailViewState extends State<WebMediaDetailView> {
             child: selectable
                 ? SelectableText(
                     value,
-                    style: const TextStyle(color: Colors.white70),
+                    style: TextStyle(color: context.colors.textSub),
                   )
-                : Text(value, style: const TextStyle(color: Colors.white70)),
+                : Text(value, style: TextStyle(color: context.colors.textSub)),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRatingSelector() {
-    final current = _rating;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF121A26),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
+  void _setRating(int? value) {
+    setState(() => _rating = value);
+    unawaited(widget.onRatingChanged?.call(value));
+  }
+
+  void _toggleFavorite() {
+    setState(() => _isFavorite = !_isFavorite);
+    unawaited(widget.onFavoriteChanged?.call(_isFavorite));
+  }
+
+  Widget _buildCover() {
+    Widget message(String text, {bool error = false}) => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(Space.x16),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: error ? context.colors.danger : null),
+        ),
       ),
-      child: Row(
-        children: <Widget>[
-          const Icon(Icons.star_rate_rounded, color: Colors.amber),
-          const SizedBox(width: 8),
-          const Text('評価', style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(width: 12),
-          for (final value in const <int>[3, 4, 5])
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                label: Text('$value'),
-                selected: current == value,
-                avatar: Icon(
-                  current == value ? Icons.star : Icons.star_border,
-                  size: 16,
-                  color: current == value ? Colors.black87 : Colors.amber,
+    );
+    const loading = Center(child: CircularProgressIndicator());
+    if (widget.entry.isPdf) {
+      final page = _pdfPageImageProvider;
+      if (page != null) {
+        return Image(image: page, gaplessPlayback: true, fit: BoxFit.contain);
+      }
+      return _loadingPdfPage
+          ? loading
+          : message(_pdfPageError ?? 'PDF プレビューを読み込めませんでした', error: true);
+    }
+    return FutureBuilder<Uint8List>(
+      future: _imageFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return loading;
+        if (snapshot.hasError) {
+          return message('画像を読み込めませんでした: ${snapshot.error}', error: true);
+        }
+        final bytes = snapshot.data;
+        if (bytes == null || bytes.isEmpty) return message('画像データがありません');
+        return InteractiveViewer(
+          minScale: 0.7,
+          maxScale: 5,
+          child: Image.memory(bytes, gaplessPlayback: true, fit: BoxFit.contain),
+        );
+      },
+    );
+  }
+
+  Widget _buildHero() => ReaderTheme(
+    child: Builder(
+      builder: (context) => Stack(
+        children: [
+          Positioned.fill(child: CoverBackdrop(image: _pdfPageImageProvider)),
+          SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(Space.x4),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: widget.inPane ? '詳細を閉じる' : '戻る',
+                        onPressed: widget.onClose,
+                        icon: Icon(
+                          widget.inPane ? Icons.close : Icons.arrow_back_ios_new,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (widget.entry.isPdf)
+                        IconButton(
+                          tooltip: '別タブで開く',
+                          onPressed: !widget.entry.hasMediaId
+                              ? null
+                              : () => widget.client.openPdfInNewTab(
+                                  widget.entry.resolvedMediaId!,
+                                ),
+                          icon: const Icon(Icons.open_in_new),
+                        ),
+                      PopupMenuButton<VoidCallback>(
+                        tooltip: '作品の操作',
+                        icon: const Icon(Icons.more_horiz),
+                        onSelected: (action) => action(),
+                        itemBuilder: (context) => [
+                          for (final (icon, label, action, danger) in [
+                            (
+                              Icons.drive_file_rename_outline,
+                              '名前を変更',
+                              _showRenameDialog,
+                              false,
+                            ),
+                            if (widget.entry.isPdf)
+                              (
+                                Icons.edit_document,
+                                'ページを削除・編集',
+                                widget.entry.hasMediaId && !_loadingPdfPage
+                                    ? _editPdfPages
+                                    : null,
+                                false,
+                              ),
+                            (Icons.delete_outline, '削除', _confirmDelete, true),
+                          ])
+                            PopupMenuItem(
+                              value: action,
+                              enabled: action != null,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    icon,
+                                    color: danger ? context.colors.danger : null,
+                                  ),
+                                  const SizedBox(width: Space.x12),
+                                  Expanded(
+                                    child: Text(
+                                      label,
+                                      style: danger
+                                          ? TextStyle(color: context.colors.danger)
+                                          : null,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                onSelected: (_) {
-                  setState(() => _rating = value);
-                  unawaited(widget.onRatingChanged?.call(value));
-                },
-              ),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: context.pageMargin),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: widget.entry.isPdf ? 304 : 400,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(Corner.x8),
+                          child: _buildCover(),
+                        ),
+                      ),
+                      const SizedBox(height: Space.x16),
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          _entryDisplayTitle(widget.entry),
+                          textAlign: TextAlign.center,
+                          style: context.text.titleLarge,
+                        ),
+                      ),
+                      const SizedBox(height: Space.x4),
+                      Text(
+                        [
+                          widget.entry.folderRaw.split(RegExp(r'[\\/]')).last,
+                          if (_pdfTotalPages != null) '${_pdfTotalPages}ページ',
+                        ].join(' · '),
+                        textAlign: TextAlign.center,
+                        style: context.text.bodySmall?.copyWith(
+                          color: Scrim.text,
+                        ),
+                      ),
+                      const SizedBox(height: Space.x24),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          const Spacer(),
-          IconButton(
-            tooltip: '評価をクリア',
-            onPressed: current == null
-                ? null
-                : () {
-                    setState(() => _rating = null);
-                    unawaited(widget.onRatingChanged?.call(null));
-                  },
-            icon: const Icon(Icons.clear),
           ),
         ],
       ),
+    ),
+  );
+
+  Widget _buildActions() {
+    final favorite = OutlinedButton.icon(
+      onPressed: _toggleFavorite,
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: Space.x12),
+      ),
+      icon: Icon(
+        _isFavorite ? Icons.star : Icons.star_border,
+        color: context.colors.rating,
+      ),
+      label: Text(_isFavorite ? 'お気に入り済み' : 'お気に入り'),
+    );
+    final open = widget.onOpenPdfViewerPage;
+    if (open == null) return favorite;
+    return ActionPair(
+      FilledButton.icon(
+        onPressed: () => open(null),
+        icon: const Icon(Icons.play_arrow_rounded),
+        label: const Text('読む'),
+      ),
+      favorite,
     );
   }
 
-  Widget _buildFavoriteSelector() {
-    final isFavorite = _isFavorite;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF121A26),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
+  Widget _buildRatingSelector() => Wrap(
+    spacing: Space.x8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: <Widget>[
+      Padding(
+        padding: const EdgeInsets.only(right: Space.x8),
+        child: Text('評価', style: context.text.titleSmall),
       ),
-      child: Row(
-        children: <Widget>[
-          Icon(
-            isFavorite ? Icons.star : Icons.star_border,
-            color: Colors.amber,
+      for (final value in const <int>[3, 4, 5])
+        ChoiceChip(
+          label: Text('$value'),
+          selected: _rating == value,
+          showCheckmark: false,
+          avatar: Icon(
+            _rating == value ? Icons.star : Icons.star_border,
+            size: IconSize.x16,
+            color: context.colors.rating,
           ),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text('お気に入り', style: TextStyle(fontWeight: FontWeight.w700)),
+          onSelected: (_) => _setRating(value),
+        ),
+      if (_rating != null)
+        IconButton(
+          tooltip: '評価をクリア',
+          onPressed: () => _setRating(null),
+          icon: const Icon(Icons.clear),
+        ),
+    ],
+  );
+
+  Widget _buildPages(int count) => SizedBox(
+    height: 112 + Space.x4 + context.chipRowHeight - Space.x24,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      itemCount: count,
+      separatorBuilder: (_, _) => const SizedBox(width: Space.x12),
+      itemBuilder: (context, index) {
+        final page = index + 1;
+        return SizedBox(
+          width: 84,
+          child: PressableCard(
+            flat: true,
+            padding: EdgeInsets.zero,
+            selected: widget.onOpenPdfViewerPage == null && page == _pdfPageNo,
+            semanticLabel: 'ページを開く',
+            onTap: () => widget.onOpenPdfViewerPage == null
+                ? _loadPdfPage(page)
+                : widget.onOpenPdfViewerPage!(page),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 112,
+                  width: double.infinity,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(Corner.x8),
+                    child: _RemoteThumbnail(
+                      key: ValueKey((widget.entry.stableId, page)),
+                      client: widget.client,
+                      entry: widget.entry,
+                      page: page,
+                      width: 96,
+                      height: 128,
+                      borderRadius: 0,
+                      fill: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: Space.x4),
+                Text('$page', style: context.text.bodySmall),
+              ],
+            ),
           ),
-          Switch(
-            value: isFavorite,
-            onChanged: (value) {
-              setState(() => _isFavorite = value);
-              unawaited(widget.onFavoriteChanged?.call(value));
+        );
+      },
+    ),
+  );
+
+  Widget _buildTags() => FutureBuilder<List<WebRemoteTagRecord>>(
+    future: _tagsFuture,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const SkeletonList(count: 1, label: 'タグを読み込み中');
+      }
+      if (snapshot.hasError) {
+        return Text(
+          'タグを読み込めませんでした: ${snapshot.error}',
+          style: TextStyle(color: context.colors.danger),
+        );
+      }
+      final records = snapshot.data ?? const <WebRemoteTagRecord>[];
+      if (records.isEmpty) {
+        return Text(
+          'タグはまだ付いていません。',
+          style: TextStyle(color: context.colors.textSub),
+        );
+      }
+      return Wrap(
+        spacing: Space.x8,
+        runSpacing: Space.x4,
+        children: records
+            .map(
+              (record) => InputChip(
+                label: Text(
+                  _tagLabel(record.tag),
+                  style: TextStyle(color: context.colors.tag(record.tag.category)),
+                ),
+                onPressed: () => widget.onApplyTagQuery(
+                  WebSearchParser.formatTagQuery(record.tag),
+                ),
+                onDeleted: () => _deleteTag(record),
+              ),
+            )
+            .toList(growable: false),
+      );
+    },
+  );
+
+  Widget _buildInformation() => RowGroup(
+    children: [
+      ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: Space.x16),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          Space.x16,
+          0,
+          Space.x16,
+          Space.x8,
+        ),
+        title: const Text('作品情報'),
+        children: [
+          FutureBuilder<WebRemoteMediaMeta>(
+            future: _metaFuture,
+            builder: (context, snapshot) {
+              final meta = snapshot.data;
+              final stats = widget.entry.stats;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  _detailRow('場所', widget.entry.folderRaw, selectable: true),
+                  _detailRow(
+                    '作品ID',
+                    widget.entry.resolvedMediaId ?? '未登録',
+                    selectable: widget.entry.hasMediaId,
+                  ),
+                  _detailRow('種別', widget.entry.isPdf ? 'PDF' : '画像'),
+                  _detailRow(
+                    '追加',
+                    _formatDateTime(stats?.addedAt ?? widget.entry.modifiedAt),
+                  ),
+                  _detailRow(
+                    '更新',
+                    _formatDateTime(meta?.modifiedAt ?? widget.entry.modifiedAt),
+                  ),
+                  _detailRow(
+                    '閲覧',
+                    stats?.lastViewedAt == null
+                        ? '${stats?.viewCount ?? 0}回'
+                        : '${stats!.viewCount}回 · 最終 ${_formatDateTime(stats.lastViewedAt)}',
+                  ),
+                  _detailRow(
+                    'サイズ',
+                    _formatBytes(meta?.sizeBytes ?? widget.entry.sizeBytes),
+                  ),
+                  _detailRow('MIME', meta?.mimeType ?? '未取得'),
+                ],
+              );
             },
           ),
         ],
       ),
-    );
-  }
+    ],
+  );
 
   @override
-  Widget build(BuildContext context) {
-    final canOpenPreviousPdfPage = _pdfPageNo > 1;
-    final canOpenNextPdfPage =
-        !_loadingPdfPage &&
-        (_pdfTotalPages == null || _pdfPageNo < _pdfTotalPages!);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: ListView(
-          children: <Widget>[
-            Text(
-              _entryDisplayTitle(widget.entry),
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+  Widget build(BuildContext context) => Material(
+    color: context.colors.bg,
+    child: LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: EdgeInsets.zero,
+        children: <Widget>[
+          _buildHero(),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: max(
+                Space.x16,
+                (constraints.maxWidth - Pane.form) / 2,
+              ),
+              vertical: Space.x16,
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                Chip(
-                  avatar: Icon(
-                    widget.entry.isPdf
-                        ? Icons.picture_as_pdf_outlined
-                        : Icons.image_outlined,
-                    size: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildActions(),
+                const SizedBox(height: Space.x16),
+                _buildRatingSelector(),
+                const SizedBox(height: Space.x16),
+                SectionTitle(
+                  'タグ',
+                  trailing: TextButton.icon(
+                    onPressed: _addTag,
+                    icon: const Icon(Icons.add),
+                    label: const Text('タグを追加'),
                   ),
-                  label: Text(widget.entry.isPdf ? 'PDF' : '画像'),
                 ),
-                Chip(
-                  avatar: const Icon(Icons.folder_open, size: 18),
-                  label: Text(widget.entry.folderRaw),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                OutlinedButton.icon(
-                  onPressed: _showRenameDialog,
-                  icon: const Icon(Icons.drive_file_rename_outline),
-                  label: const Text('名前を変更'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red.shade200,
-                  ),
-                  onPressed: _confirmDelete,
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('削除'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _detailRow(
-              '作品ID',
-              widget.entry.resolvedMediaId ?? '未登録',
-              selectable: widget.entry.hasMediaId,
-            ),
-            const SizedBox(height: 8),
-            _buildFavoriteSelector(),
-            const SizedBox(height: 16),
-            _buildRatingSelector(),
-            const SizedBox(height: 16),
-            if (widget.entry.isPdf)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      OutlinedButton.icon(
-                        onPressed: canOpenPreviousPdfPage
-                            ? () => _loadPdfPage(_pdfPageNo - 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_left),
-                        label: const Text('前へ'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: canOpenNextPdfPage
-                            ? () => _loadPdfPage(_pdfPageNo + 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_right),
-                        label: const Text('次へ'),
-                      ),
-                      Text(
-                        _pdfTotalPages == null
-                            ? 'ページ $_pdfPageNo'
-                            : 'ページ $_pdfPageNo / $_pdfTotalPages',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: widget.entry.hasMediaId && !_loadingPdfPage ? _editPdfPages : null,
-                        icon: const Icon(Icons.edit_document),
-                        label: const Text('ページを削除・編集'),
-                      ),
-                      if (widget.onOpenPdfViewerPage != null)
-                        FilledButton.icon(
-                          onPressed: widget.onOpenPdfViewerPage,
-                          icon: const Icon(Icons.open_in_full),
-                          label: const Text('PDF 表示ページ'),
-                        ),
-                      FilledButton.icon(
-                        onPressed: !widget.entry.hasMediaId
-                            ? null
-                            : () => widget.client.openPdfInNewTab(
-                                widget.entry.resolvedMediaId!,
-                              ),
-                        icon: const Icon(Icons.open_in_new),
-                        label: const Text('別タブで開く'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    constraints: const BoxConstraints(minHeight: 320),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E1117),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: _loadingPdfPage && _pdfPageBytes == null
-                        ? const SizedBox(
-                            height: 360,
-                            child: Center(child: CircularProgressIndicator()),
-                          )
-                        : _pdfPageImageProvider != null
-                        ? InteractiveViewer(
-                            minScale: 0.7,
-                            maxScale: 4,
-                            child: Image(
-                              image: _pdfPageImageProvider!,
-                              gaplessPlayback: true,
-                              fit: BoxFit.contain,
-                            ),
-                          )
-                        : Center(
-                            child: Text(
-                              _pdfPageError ?? 'PDF プレビューを読み込めませんでした',
-                              style: TextStyle(color: Colors.red.shade200),
-                            ),
-                          ),
-                  ),
+                _buildTags(),
+                if (_pdfTotalPages case final count?) ...[
+                  const SizedBox(height: Space.x16),
+                  const SectionTitle('ページ'),
+                  _buildPages(count),
                 ],
-              )
-            else
-              FutureBuilder<Uint8List>(
-                future: _imageFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const SizedBox(
-                      height: 360,
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  if (snapshot.hasError) {
-                    return Container(
-                      height: 240,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0E1117),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '画像を読み込めませんでした: ${snapshot.error}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.red.shade200),
-                      ),
-                    );
-                  }
-                  final bytes = snapshot.data;
-                  if (bytes == null || bytes.isEmpty) {
-                    return const SizedBox(
-                      height: 240,
-                      child: Center(
-                        child: Text(
-                          '画像データがありません',
-                          style: TextStyle(color: Colors.white60),
-                        ),
-                      ),
-                    );
-                  }
-                  return Container(
-                    constraints: const BoxConstraints(minHeight: 320),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E1117),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: InteractiveViewer(
-                      minScale: 0.7,
-                      maxScale: 5,
-                      child: Image.memory(
-                        bytes,
-                        gaplessPlayback: true,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            const SizedBox(height: 16),
-            FutureBuilder<WebRemoteMediaMeta>(
-              future: _metaFuture,
-              builder: (context, snapshot) {
-                final meta = snapshot.data;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    _detailRow('種別', widget.entry.isPdf ? 'PDF' : '画像'),
-                    _detailRow(
-                      '更新',
-                      _formatDateTime(
-                        meta?.modifiedAt ?? widget.entry.modifiedAt,
-                      ),
-                    ),
-                    _detailRow(
-                      'サイズ',
-                      _formatBytes(meta?.sizeBytes ?? widget.entry.sizeBytes),
-                    ),
-                    _detailRow('MIME', meta?.mimeType ?? '未取得'),
-                  ],
-                );
-              },
+                const SizedBox(height: Space.x24),
+                _buildInformation(),
+              ],
             ),
-            const SizedBox(height: 16),
-            const Text(
-              'タグ',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _addTag,
-              icon: const Icon(Icons.add),
-              label: const Text('タグを追加'),
-            ),
-            const SizedBox(height: 10),
-            FutureBuilder<List<WebRemoteTagRecord>>(
-              future: _tagsFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return Text(
-                    'タグを読み込めませんでした: ${snapshot.error}',
-                    style: TextStyle(color: Colors.red.shade200),
-                  );
-                }
-                final records = snapshot.data ?? const <WebRemoteTagRecord>[];
-                if (records.isEmpty) {
-                  return const Text(
-                    'タグはまだ付いていません。',
-                    style: TextStyle(color: Colors.white60),
-                  );
-                }
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: records
-                      .map(
-                        (record) => InputChip(
-                          label: Text(_tagLabel(record.tag)),
-                          onPressed: () => widget.onApplyTagQuery(
-                            WebSearchParser.formatTagQuery(record.tag),
-                          ),
-                          onDeleted: () => _deleteTag(record),
-                        ),
-                      )
-                      .toList(growable: false),
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF121A26),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: const Text(
-                'Web 版では PDF の簡易プレビューに加えて、同じタブ内の PDF 表示ページと別タブ表示を使い分けられます。',
-                style: TextStyle(color: Colors.white70),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
-class WebPdfViewerPage extends StatefulWidget {
+class WebPdfViewerPage extends StatelessWidget {
   final WebRemoteApiClient client;
   final WebRemoteEntry entry;
   final int? initialPage;
@@ -7738,10 +5967,46 @@ class WebPdfViewerPage extends StatefulWidget {
   });
 
   @override
-  State<WebPdfViewerPage> createState() => _WebPdfViewerPageState();
+  Widget build(BuildContext context) => ReaderTheme(
+    child: _WebPdfViewerView(
+      client: client,
+      entry: entry,
+      initialPage: initialPage,
+      rangeBookmark: rangeBookmark,
+      rating: rating,
+      onRatingChanged: onRatingChanged,
+      onOpenDetail: onOpenDetail,
+      onOpenRelatedEntry: onOpenRelatedEntry,
+    ),
+  );
 }
 
-class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
+class _WebPdfViewerView extends StatefulWidget {
+  final WebRemoteApiClient client;
+  final WebRemoteEntry entry;
+  final int? initialPage;
+  final PdfRangeBookmark? rangeBookmark;
+  final int? rating;
+  final Future<void> Function(int? rating)? onRatingChanged;
+  final Future<void> Function()? onOpenDetail;
+  final Future<void> Function(WebRemoteEntry entry)? onOpenRelatedEntry;
+
+  const _WebPdfViewerView({
+    required this.client,
+    required this.entry,
+    this.initialPage,
+    this.rangeBookmark,
+    this.rating,
+    this.onRatingChanged,
+    this.onOpenDetail,
+    this.onOpenRelatedEntry,
+  });
+
+  @override
+  State<_WebPdfViewerView> createState() => _WebPdfViewerPageState();
+}
+
+class _WebPdfViewerPageState extends State<_WebPdfViewerView> {
   static const String _twoPagePrefsKey = 'prefs.readerTwoPage';
   static const int _pdfViewerRenderWidth = 1280;
   static const Duration _gamepadInitialRepeatDelay = Duration(
@@ -7819,7 +6084,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   }
 
   @override
-  void didUpdateWidget(covariant WebPdfViewerPage oldWidget) {
+  void didUpdateWidget(covariant _WebPdfViewerView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.client != widget.client) {
       oldWidget.client.pdfChanges.removeListener(_onPdfEdited);
@@ -8586,22 +6851,22 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   Widget _buildLoadError(String message, {required VoidCallback onRetry}) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.x24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Icon(
+            Icon(
               Icons.cloud_off_outlined,
-              color: Colors.white70,
-              size: 34,
+              color: context.colors.textSub,
+              size: IconSize.x24,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70),
+              style: TextStyle(color: context.colors.textSub),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
@@ -8663,7 +6928,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
           child: Align(
             alignment: align,
             child: DecoratedBox(
-              decoration: const BoxDecoration(color: Colors.white),
+              decoration: const BoxDecoration(color: Paper.page),
               child: image,
             ),
           ),
@@ -8683,47 +6948,48 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         constraints: const BoxConstraints(maxWidth: 420),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFF121A26),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white12),
+            color: context.colors.surface,
+            borderRadius: BorderRadius.circular(Corner.x16),
+            border: Border.all(color: context.colors.divider),
           ),
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(Space.x24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Icon(
+                Icon(
                   Icons.star_rate_rounded,
-                  color: Colors.amber,
-                  size: 36,
+                  color: context.colors.rating,
+                  size: IconSize.x24,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: Space.x12),
                 Text(
                   _entryDisplayTitle(widget.entry),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: context.colors.text,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 16),
-                const Text('評価', style: TextStyle(color: Colors.white70)),
-                const SizedBox(height: 10),
+                const SizedBox(height: Space.x16),
+                Text('評価', style: TextStyle(color: context.colors.textSub)),
+                const SizedBox(height: Space.x12),
                 Wrap(
-                  spacing: 8,
+                  spacing: Space.x8,
                   children: <Widget>[
                     for (final value in const <int>[3, 4, 5])
                       ChoiceChip(
                         label: Text('$value'),
                         selected: current == value,
+                        showCheckmark: false,
                         avatar: Icon(
                           current == value ? Icons.star : Icons.star_border,
-                          size: 16,
+                          size: IconSize.x16,
                           color: current == value
-                              ? Colors.black87
-                              : Colors.amber,
+                              ? context.colors.primaryText
+                              : context.colors.rating,
                         ),
                         onSelected: (_) {
                           setState(() => _rating = value);
@@ -8732,7 +6998,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x12),
                 TextButton.icon(
                   onPressed: current == null
                       ? null
@@ -8751,28 +7017,28 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                       return const SizedBox.shrink();
                     }
                     return Padding(
-                      padding: const EdgeInsets.only(top: 16),
+                      padding: const EdgeInsets.only(top: Space.x16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             '関連作品',
                             style: TextStyle(
-                              color: Colors.white70,
+                              color: context.colors.textSub,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: Space.x8),
                           Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                            spacing: Space.x8,
+                            runSpacing: Space.x8,
                             children: [
                               for (final entry in entries)
                                 SizedBox(
                                   width: 178,
                                   child: OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.all(8),
+                                      padding: const EdgeInsets.all(Space.x8),
                                     ),
                                     onPressed: widget.onOpenRelatedEntry == null
                                         ? null
@@ -8785,7 +7051,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                                       entry: entry,
                                       width: 64,
                                       height: 88,
-                                      borderRadius: 8,
+                                      borderRadius: Corner.x8,
                                     ),
                                     label: Text(
                                       _entryDisplayTitle(entry),
@@ -8828,7 +7094,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
               if (_isRatingPage(_page)) {
                 return _buildRatingPage();
               }
-              final gap = constraints.maxWidth < 720 ? 6.0 : 12.0;
+              final gap = constraints.maxWidth < Breakpoint.medium ? Space.x4 : Space.x12;
               final isSpread = _twoPage;
               final pageWidth = isSpread
                   ? (constraints.maxWidth - gap) / 2.0
@@ -8926,18 +7192,18 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         selectableCount <= 1) {
       return Container(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 12 : 14,
-          vertical: compact ? 8 : 10,
+          horizontal: compact ? Space.x12 : Space.x16,
+          vertical: compact ? Space.x8 : Space.x12,
         ),
         decoration: BoxDecoration(
-          color: Colors.white12,
-          borderRadius: BorderRadius.circular(compact ? 14 : 999),
-          border: Border.all(color: Colors.white10),
+          color: context.colors.raised,
+          borderRadius: BorderRadius.circular(Corner.x8),
+          border: Border.all(color: context.colors.divider),
         ),
         child: Text(
           pageText,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: context.colors.text,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -8945,11 +7211,11 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     }
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
+      padding: EdgeInsets.symmetric(horizontal: compact ? Space.x8 : Space.x12),
       decoration: BoxDecoration(
-        color: Colors.white12,
-        borderRadius: BorderRadius.circular(compact ? 14 : 999),
-        border: Border.all(color: Colors.white10),
+        color: context.colors.raised,
+        borderRadius: BorderRadius.circular(Corner.x8),
+        border: Border.all(color: context.colors.border),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
@@ -8957,12 +7223,12 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
           isDense: true,
           menuMaxHeight: compact ? 320 : 420,
           dropdownColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(14),
-          iconEnabledColor: Colors.white70,
+          borderRadius: BorderRadius.circular(Corner.x12),
+          iconEnabledColor: context.colors.textSub,
           // This style replaces the theme's, so name the bundled font here;
           // otherwise '評価' downloads a fallback font and stalls the reader.
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: context.colors.text,
             fontFamily: 'Roboto', // The font the digits already used.
             fontFamilyFallback: [webJapaneseFontFamily],
             fontWeight: FontWeight.w700,
@@ -8974,8 +7240,8 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                   alignment: Alignment.centerLeft,
                   child: Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: compact ? 4 : 6,
-                      vertical: compact ? 6 : 8,
+                      horizontal: compact ? Space.x4 : Space.x8,
+                      vertical: compact ? Space.x8 : Space.x8,
                     ),
                     child: Text(
                       _isRatingPage(pageNumber)
@@ -9017,8 +7283,8 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
         (!_pageCountReliable || _page + (_twoPage ? 2 : 1) <= _ratingPage);
 
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: Space.x8,
+      runSpacing: Space.x8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         OutlinedButton.icon(
@@ -9041,136 +7307,94 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
     );
   }
 
-  Widget _buildCompactViewerHeader(BuildContext context) {
+  Widget _buildViewerControls() {
     final canPrev = _page > _firstPdfPage;
     final canNext =
         !_loading &&
         (widget.rangeBookmark != null
             ? _page + (_twoPage ? 2 : 1) <= _lastPdfPage
             : !_pageCountReliable || _page + (_twoPage ? 2 : 1) <= _ratingPage);
+    return ReaderControls(
+      page: _page,
+      firstPage: _firstPdfPage,
+      lastPage: widget.rangeBookmark != null || _pageCountReliable
+          ? _lastSelectablePage
+          : _firstPdfPage,
+      labelOf: (page) => _isRatingPage(page) ? '評価' : '${page}ページ',
+      onPage: _loading ? null : _setCurrentPage,
+      onPrevious: canPrev ? _prev : null,
+      onNext: canNext ? _next : null,
+      pageSelector: _buildPageSelector(compact: true),
+      actions: [
+        ReaderAction(
+          icon: Icons.bookmark_add_outlined,
+          label: '範囲しおり',
+          tooltip: addPdfRangeBookmarkLabel,
+          onPressed: _canAddRangeBookmark ? _addRangeBookmark : null,
+        ),
+        ReaderAction(
+          icon: Icons.menu_book_rounded,
+          label: '見開き',
+          tooltip: _twoPage ? '見開きをオフ' : '見開きをオン',
+          selected: _twoPage,
+          onPressed: _toggleTwoPage,
+        ),
+        ReaderAction(
+          icon: Icons.fullscreen,
+          label: '集中表示',
+          onPressed: () => setState(() => _focusReading = true),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactViewerHeader(BuildContext context) {
     final canReturn =
         Navigator.of(context).canPop() || widget.onOpenDetail != null;
 
     return Material(
-      color: Colors.black,
+      color: context.colors.bg,
       child: SafeArea(
         bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) => SizedBox(
-            height: 56,
-            child: Row(
-              children: <Widget>[
-                constraints.maxWidth >= 620
-                    ? TextButton.icon(
-                        onPressed: canReturn
-                            ? () => _handleOpenDetail(context)
-                            : null,
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                        label: const Text('戻る'),
-                      )
-                    : IconButton(
-                        onPressed: canReturn
-                            ? () => _handleOpenDetail(context)
-                            : null,
-                        tooltip: '戻る',
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                      ),
-                if (widget.onOpenDetail != null)
-                  constraints.maxWidth >= 520
-                      ? TextButton.icon(
-                          onPressed: _openDetailPage,
-                          icon: const Icon(Icons.description_outlined),
-                          label: const Text('作品詳細'),
-                        )
-                      : IconButton(
-                          onPressed: _openDetailPage,
-                          tooltip: '作品詳細',
-                          icon: const Icon(Icons.description_outlined),
-                        ),
+        child: SizedBox(
+          height: 56,
+          child: Row(
+            children: <Widget>[
+              const SizedBox(width: Space.x4),
+              IconButton(
+                onPressed: canReturn ? () => _handleOpenDetail(context) : null,
+                tooltip: '戻る',
+                icon: const Icon(Icons.arrow_back_ios_new_rounded),
+              ),
+              const SizedBox(width: Space.x4),
+              Expanded(
+                child: Text(
+                  _entryDisplayTitle(widget.entry),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.titleSmall,
+                ),
+              ),
+              if (_gamepadConnected)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.x8),
+                  child: Tooltip(
+                    message: 'A / →: 次  B: 戻る  ← / L1: 前  X: 見開き  Y / Start: 作品詳細',
+                    child: Icon(
+                      Icons.sports_esports_rounded,
+                      size: IconSize.x20,
+                      color: Theme.of(context).colorScheme.secondary,
+                    ),
+                  ),
+                ),
+              if (widget.onOpenDetail != null)
                 IconButton(
-                  onPressed: canPrev ? _prev : null,
-                  tooltip: '前のページ',
-                  icon: const Icon(Icons.chevron_left_rounded),
+                  onPressed: _openDetailPage,
+                  tooltip: '作品詳細',
+                  icon: const Icon(Icons.info_outline),
                 ),
-                IconButton(
-                  onPressed: canNext ? _next : null,
-                  tooltip: '次のページ',
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-                if (constraints.maxWidth < 400)
-                  PopupMenuButton<int>(
-                    tooltip: '表示オプション',
-                    icon: const Icon(Icons.tune_outlined),
-                    onSelected: (option) {
-                      switch (option) {
-                        case 0:
-                          _toggleTwoPage();
-                        case 1:
-                          setState(() => _focusReading = true);
-                        case 2:
-                          _addRangeBookmark();
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 0,
-                        child: Text(_twoPage ? '見開きをオフ' : '見開きをオン'),
-                      ),
-                      const PopupMenuItem(value: 1, child: Text('集中表示')),
-                      PopupMenuItem(
-                        value: 2,
-                        enabled: _canAddRangeBookmark,
-                        child: const Text(addPdfRangeBookmarkLabel),
-                      ),
-                    ],
-                  )
-                else ...[
-                  IconButton(
-                    onPressed: _canAddRangeBookmark ? _addRangeBookmark : null,
-                    tooltip: addPdfRangeBookmarkLabel,
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                  ),
-                  IconButton(
-                    onPressed: _toggleTwoPage,
-                    tooltip: _twoPage ? '見開きをオフ' : '見開きをオン',
-                    icon: Icon(
-                      _twoPage
-                          ? Icons.chrome_reader_mode_rounded
-                          : Icons.menu_book_rounded,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => setState(() => _focusReading = true),
-                    tooltip: '集中表示',
-                    icon: const Icon(Icons.fullscreen),
-                  ),
-                ],
-                if (_gamepadConnected && constraints.maxWidth >= 520)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Tooltip(
-                      message: 'A / →: 次  B: 戻る  ← / L1: 前  X: 見開き  Y / Start: 作品詳細',
-                      child: Icon(
-                        Icons.sports_esports_rounded,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: _buildPageSelector(compact: true),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              const SizedBox(width: Space.x4),
+            ],
           ),
         ),
       ),
@@ -9193,23 +7417,24 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
   Widget _buildViewerScaffold(BuildContext context) {
     if (widget.entry.isPdf) {
       return Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: context.colors.bg,
         body: Column(
           children: <Widget>[
             if (!_focusReading) _buildCompactViewerHeader(context),
             Expanded(
               child: ColoredBox(
-                color: const Color(0xFF0E1117),
+                color: context.colors.bg,
                 child: SafeArea(
                   top: _focusReading,
+                  bottom: _focusReading,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       _buildViewerBody(),
                       if (_focusReading)
                         Positioned(
-                          top: 8,
-                          right: 8,
+                          top: Space.x8,
+                          right: Space.x8,
                           child: IconButton.filledTonal(
                             tooltip: '集中表示を解除',
                             autofocus: true,
@@ -9223,6 +7448,7 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
                 ),
               ),
             ),
+            if (!_focusReading) _buildViewerControls(),
           ],
         ),
       );
@@ -9236,11 +7462,11 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
             if (widget.onOpenDetail != null) ...[
               TextButton.icon(
                 onPressed: _handleOpenDetail,
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                style: TextButton.styleFrom(foregroundColor: context.colors.text),
                 icon: const Icon(Icons.description_outlined),
                 label: const Text('PDF詳細'),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: Space.x12),
             ],
             Expanded(
               child: Text(
@@ -9265,37 +7491,37 @@ class _WebPdfViewerPageState extends State<WebPdfViewerPage> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          padding: const EdgeInsets.fromLTRB(Space.x16, Space.x12, Space.x16, Space.x16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: <Widget>[
                   const Chip(
-                    avatar: Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    avatar: Icon(Icons.picture_as_pdf_outlined, size: IconSize.x20),
                     label: Text('PDF'),
                   ),
                   Chip(
-                    avatar: const Icon(Icons.folder_open, size: 18),
+                    avatar: const Icon(Icons.folder_open, size: IconSize.x20),
                     label: Text(widget.entry.folderRaw),
                   ),
                   Chip(
-                    avatar: const Icon(Icons.menu_book_outlined, size: 18),
+                    avatar: const Icon(Icons.menu_book_outlined, size: IconSize.x20),
                     label: Text('$_totalPages ページ'),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               _buildToolbar(),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Expanded(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0E1117),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white12),
+                    color: context.colors.surface,
+                    borderRadius: BorderRadius.circular(Corner.x12),
+                    border: Border.all(color: context.colors.divider),
                   ),
                   child: _buildViewerBody(),
                 ),
@@ -9445,9 +7671,7 @@ class _HitomiThumbnailState extends State<_HitomiThumbnail> {
 
   Widget _frame(Widget child) {
     return Container(
-      width: 112,
-      height: 156,
-      color: Colors.black26,
+      color: context.colors.raised,
       alignment: Alignment.center,
       child: child,
     );
@@ -9475,15 +7699,7 @@ class _HitomiThumbnailState extends State<_HitomiThumbnail> {
         if (snapshot.hasError || bytes == null || bytes.isEmpty) {
           return _frame(const Icon(Icons.image_not_supported_outlined));
         }
-        return ClipRect(
-          child: Image.memory(
-            bytes,
-            width: 112,
-            height: 156,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-          ),
-        );
+        return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
       },
     );
   }
@@ -9495,7 +7711,14 @@ class _RemoteThumbnail extends StatefulWidget {
   final double width;
   final double height;
   final double borderRadius;
-  final Color backgroundColor;
+
+  final int page;
+
+  /// Takes the size of its parent; width and height only choose the picture.
+  final bool fill;
+
+  /// Draws only the colours of the cover, as a ground for text.
+  final bool backdrop;
 
   const _RemoteThumbnail({
     super.key,
@@ -9503,8 +7726,10 @@ class _RemoteThumbnail extends StatefulWidget {
     required this.entry,
     this.width = 132,
     this.height = 184,
-    this.borderRadius = 14,
-    this.backgroundColor = const Color(0xFF0F141C),
+    this.borderRadius = Corner.x8,
+    this.page = 1,
+    this.fill = false,
+    this.backdrop = false,
   });
 
   @override
@@ -9568,7 +7793,7 @@ class _RemoteThumbnailState extends State<_RemoteThumbnail> {
     final mediaId = widget.entry.resolvedMediaId!;
     final width = _webPerformance.thumbnailDimension(widget.width);
     final height = _webPerformance.thumbnailDimension(widget.height);
-    final page = widget.entry.isPdf ? 1 : null;
+    final page = widget.entry.isPdf ? widget.page : null;
     Future<Uint8List> load() => client.fetchThumbnail(
       mediaId, width: width, height: height, page: page, refresh: refresh,
     );
@@ -9627,14 +7852,18 @@ class _RemoteThumbnailState extends State<_RemoteThumbnail> {
     super.dispose();
   }
 
+  double? get _width => widget.fill ? null : widget.width;
+  double? get _height => widget.fill ? null : widget.height;
+
   Widget _shell(Widget child) {
+    if (widget.backdrop) return const CoverBackdrop();
     return Container(
-      width: widget.width,
-      height: widget.height,
+      width: _width,
+      height: _height,
       decoration: BoxDecoration(
-        color: widget.backgroundColor,
+        color: context.colors.raised,
         borderRadius: BorderRadius.circular(widget.borderRadius),
-        border: Border.all(color: Colors.white12),
+        border: widget.fill ? null : Border.all(color: context.colors.divider),
       ),
       alignment: Alignment.center,
       child: child,
@@ -9642,29 +7871,23 @@ class _RemoteThumbnailState extends State<_RemoteThumbnail> {
   }
 
   Widget _loadingPlaceholder() => _shell(
-    SizedBox(
-      width: 28,
-      height: 28,
-      child: _webPerformance.reduceEffects
-          ? const Icon(Icons.image_outlined, color: Colors.white30)
-          : const CircularProgressIndicator(strokeWidth: 2),
-    ),
+    Icon(Icons.image_outlined, color: context.colors.textSub),
   );
 
   @override
   Widget build(BuildContext context) {
     if (widget.entry.isFolder) {
       return _shell(
-        const Icon(Icons.folder_copy_outlined, size: 48, color: Colors.white70),
+        Icon(Icons.folder_copy_outlined, size: IconSize.x24, color: context.colors.textSub),
       );
     }
 
     if (_future == null) {
       return _shell(
-        const Icon(
+        Icon(
           Icons.broken_image_outlined,
-          size: 40,
-          color: Colors.white54,
+          size: IconSize.x24,
+          color: context.colors.textSub,
         ),
       );
     }
@@ -9686,8 +7909,8 @@ class _RemoteThumbnailState extends State<_RemoteThumbnail> {
                 widget.entry.isPdf
                     ? Icons.picture_as_pdf
                     : Icons.image_not_supported_outlined,
-                size: 40,
-                color: Colors.white54,
+                size: IconSize.x24,
+                color: context.colors.textSub,
               ),
             );
           }
@@ -9698,19 +7921,20 @@ class _RemoteThumbnailState extends State<_RemoteThumbnail> {
               return _loadingPlaceholder();
             }
             return _shell(
-              const Icon(
+              Icon(
                 Icons.image_not_supported_outlined,
-                size: 40,
-                color: Colors.white54,
+                size: IconSize.x24,
+                color: context.colors.textSub,
               ),
             );
           }
+          if (widget.backdrop) return CoverBackdrop(image: MemoryImage(bytes));
           return ClipRRect(
             borderRadius: BorderRadius.circular(widget.borderRadius),
             child: Image.memory(
               bytes,
-              width: widget.width,
-              height: widget.height,
+              width: _width,
+              height: _height,
               fit: BoxFit.cover,
               gaplessPlayback: true,
             ),

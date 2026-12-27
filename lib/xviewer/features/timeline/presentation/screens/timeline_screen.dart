@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../core/constants/app_routes.dart';
 import '../../../../app/xviewer_shell_controller.dart';
 import '../../../../core/constants/storage_keys.dart';
@@ -19,6 +20,7 @@ import '../../../saved/presentation/providers/saved_media_controller.dart';
 import '../../../settings/presentation/providers/app_preferences_controller.dart';
 import '../../../settings/presentation/widgets/app_preferences_dialog.dart';
 import '../providers/timeline_controller.dart';
+import '../../../../../widgets/design_parts.dart';
 
 class TimelineScreen extends ConsumerStatefulWidget {
   const TimelineScreen({super.key});
@@ -113,7 +115,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   Text(
                     '${_gridSizeLabel(draftValue)} (${draftValue.round()} px)',
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: Space.x12),
                   Slider(
                     value: draftValue,
                     min: _minGridItemExtent,
@@ -165,13 +167,13 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       builder: (dialogContext) {
         return Dialog(
           clipBehavior: Clip.antiAlias,
-          insetPadding: const EdgeInsets.all(20),
+          insetPadding: const EdgeInsets.all(Space.x24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 960, maxHeight: 720),
             child: Stack(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 72),
+                  padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x16, context.pageMargin, Space.x64 + Space.x8),
                   child: InteractiveViewer(
                     minScale: 0.8,
                     maxScale: 4,
@@ -188,8 +190,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                           );
                         },
                         errorBuilder: (context, error, stackTrace) {
-                          return const ColoredBox(
-                            color: Color(0xFFE5E7EB),
+                          return ColoredBox(
+                            color: context.colors.surface,
                             child: Center(
                               child: Icon(Icons.broken_image_outlined),
                             ),
@@ -200,8 +202,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   ),
                 ),
                 Positioned(
-                  top: 8,
-                  right: 8,
+                  top: Space.x8,
+                  right: Space.x8,
                   child: IconButton.filled(
                     onPressed: () => Navigator.of(dialogContext).pop(),
                     icon: const Icon(Icons.close_rounded),
@@ -209,9 +211,9 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   ),
                 ),
                 Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
+                  left: Space.x16,
+                  right: Space.x16,
+                  bottom: Space.x16,
                   child: Row(
                     children: [
                       Expanded(
@@ -234,8 +236,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      FilledButton.tonalIcon(
+                      const SizedBox(width: Space.x12),
+                      OutlinedButton.icon(
                         onPressed: () async {
                           Navigator.of(dialogContext).pop();
                           await _openPost(entry.post);
@@ -265,7 +267,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(errorSnackBar(error.toString()));
     }
   }
 
@@ -298,7 +300,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Save failed: $error')));
+      ).showSnackBar(errorSnackBar('Save failed: $error'));
     }
   }
 
@@ -384,13 +386,13 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('${progress.current} / ${progress.total} saving'),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x12),
                 LinearProgressIndicator(
                   value: progress.total == 0
                       ? null
                       : progress.current / progress.total,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x12),
                 Text('Success: ${progress.successCount}'),
                 Text('Failed: ${progress.failureCount}'),
               ],
@@ -443,9 +445,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Saved $successCount items, failed $failureCount items'),
-      ),
+      errorSnackBar('Saved $successCount items, failed $failureCount items'),
     );
     _clearSelection();
   }
@@ -655,7 +655,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                       if ((feed.errorMessage ?? '').isNotEmpty && items.isEmpty)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                            padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x16, context.pageMargin, 0),
                             child: _FeedErrorCard(
                               message: feed.errorMessage!,
                               onRetry: () {
@@ -684,13 +684,13 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                         )
                       else
                         SliverPadding(
-                          padding: const EdgeInsets.all(16),
+                          padding: EdgeInsets.all(context.pageMargin),
                           sliver: SliverGrid(
                             gridDelegate:
                                 SliverGridDelegateWithMaxCrossAxisExtent(
                                   maxCrossAxisExtent: maxExtent,
-                                  crossAxisSpacing: 12,
-                                  mainAxisSpacing: 12,
+                                  crossAxisSpacing: Space.x16,
+                                  mainAxisSpacing: Space.x16,
                                   childAspectRatio: 0.56,
                                 ),
                             delegate: SliverChildBuilderDelegate(
@@ -824,7 +824,7 @@ class _FeedModeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x16, context.pageMargin, Space.x8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -849,7 +849,7 @@ class _FeedModeHeader extends StatelessWidget {
               onModeSelected(selection.first);
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           Row(
             children: [
               Expanded(
@@ -858,7 +858,7 @@ class _FeedModeHeader extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: Space.x12),
               FilledButton.icon(
                 onPressed: isRefreshing ? null : onRefresh,
                 icon: const Icon(Icons.refresh_rounded),
@@ -894,23 +894,23 @@ class _TimelineNotFetchedView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.x24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.touch_app_rounded, size: 40),
-            const SizedBox(height: 16),
+            const Icon(Icons.touch_app_rounded, size: IconSize.x24),
+            const SizedBox(height: Space.x16),
             const Text(
               'Timeline mode only fetches when you update manually.',
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.x8),
             const Text(
               'Switching to this mode does not call the X API. Tap Update when you want to load timeline images.',
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
+            const SizedBox(height: Space.x16),
+            OutlinedButton.icon(
               onPressed: onRefresh,
               icon: const Icon(Icons.refresh_rounded),
               label: const Text('Update timeline'),
@@ -956,13 +956,13 @@ class _FeedErrorCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(context.cardPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(message),
-            const SizedBox(height: 12),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('Retry')),
+            const SizedBox(height: Space.x12),
+            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),
@@ -1002,12 +1002,12 @@ class _TimelineFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isLoadingMore) {
       return Padding(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x8, context.pageMargin, Space.x24),
         child: Center(
           child: Column(
             children: [
               const CircularProgressIndicator(),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text(loadingLabel, textAlign: TextAlign.center),
             ],
           ),
@@ -1017,13 +1017,13 @@ class _TimelineFooter extends StatelessWidget {
 
     if ((errorMessage ?? '').isNotEmpty) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x8, context.pageMargin, Space.x24),
         child: Center(
           child: Column(
             children: [
               Text(errorMessage!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton(
+              const SizedBox(height: Space.x12),
+              OutlinedButton(
                 onPressed: onLoadMore,
                 child: const Text('Retry load more'),
               ),
@@ -1034,16 +1034,16 @@ class _TimelineFooter extends StatelessWidget {
     }
 
     if (!hasMore) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+      return Padding(
+        padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x8, context.pageMargin, Space.x24),
         child: Center(child: Text('No more posts')),
       );
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x8, context.pageMargin, Space.x24),
       child: Center(
-        child: FilledButton.tonal(
+        child: OutlinedButton(
           onPressed: onLoadMore,
           child: const Text('Load more'),
         ),

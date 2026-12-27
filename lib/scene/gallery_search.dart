@@ -590,7 +590,7 @@ extension _GallerySearch on _GalleryGridPageState {
         ),
         if (_isGallerySearchBusy)
           const Padding(
-            padding: EdgeInsets.only(right: 4),
+            padding: EdgeInsets.only(right: Space.x4),
             child: SizedBox(
               width: 16,
               height: 16,
@@ -641,15 +641,15 @@ extension _GallerySearch on _GalleryGridPageState {
   }
 
   Widget _buildGalleryTagFilterChips() => SizedBox(
-    height: 44,
+    height: context.chipRowHeight,
     child: ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: EdgeInsets.symmetric(horizontal: context.pageMargin),
       scrollDirection: Axis.horizontal,
       children: [
         TextButton(onPressed: _clearLibraryFilters, child: const Text('全解除')),
         for (final tag in _galleryTagFilters.values)
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: Space.x8),
             child: InputChip(
               label: Text('${galleryTagCategoryLabels[tag.category]}: ${tag.name}'),
               onDeleted: () => setState(() {
@@ -680,9 +680,8 @@ extension _GallerySearch on _GalleryGridPageState {
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search),
             hintText: 'タイトル / #タグ / artist:xxx / series:yyy',
-            border: const OutlineInputBorder(),
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(vertical: Space.x12),
             suffixIconConstraints: const BoxConstraints(minWidth: 0),
             suffixIcon: _buildGallerySearchSuffix(),
           ),
@@ -717,7 +716,7 @@ extension _GallerySearch on _GalleryGridPageState {
           alignment: Alignment.topLeft,
           child: Material(
             elevation: 4,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Corner.x12),
             clipBehavior: Clip.antiAlias,
             child: SizedBox(
               width: maxWidth,
@@ -730,7 +729,6 @@ extension _GallerySearch on _GalleryGridPageState {
                   itemBuilder: (context, index) {
                     final option = optionList[index];
                     return ListTile(
-                      dense: true,
                       leading: Icon(option.icon),
                       title: Text(
                         option.label,
@@ -755,11 +753,11 @@ extension _GallerySearch on _GalleryGridPageState {
   Widget _buildGallerySeriesFilterRow(List<_FolderSeriesFilterChip> chips) {
     if (chips.isEmpty) {
       return SizedBox(
-        height: 36,
+        height: context.chipRowHeight,
         child: Row(
           children: const [
             Text('シリーズ'),
-            SizedBox(width: 8),
+            SizedBox(width: Space.x8),
             SizedBox(
               width: 16,
               height: 16,
@@ -772,16 +770,16 @@ extension _GallerySearch on _GalleryGridPageState {
 
     final activeSeriesKey = _activeGallerySeriesFilterKey();
     return SizedBox(
-      height: 36,
+      height: context.chipRowHeight,
       child: Row(
         children: [
           const Text('シリーズ'),
-          const SizedBox(width: 8),
+          const SizedBox(width: Space.x8),
           Expanded(
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: chips.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: Space.x8),
               itemBuilder: (context, index) {
                 final chip = chips[index];
                 final selected = activeSeriesKey == chip.name.toLowerCase();

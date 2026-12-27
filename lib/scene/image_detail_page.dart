@@ -14,7 +14,8 @@ enum _DetailMenuAction {
   favorite,
   bookmark,
   rangeBookmark,
-  fullscreen,
+  rename,
+  settings,
 }
 
 enum _TagSuggestionTab { recommended, recent, all }
@@ -44,7 +45,7 @@ class _PrefsKeys {
   static const String detailRecentTags = 'prefs.detailRecentTags.v1';
 }
 
-class ImageDetailPage extends StatefulWidget {
+class ImageDetailPage extends StatelessWidget {
   final MediaRepository repo;
   final TagService tagService;
   final List<MediaItem> items;
@@ -69,5 +70,44 @@ class ImageDetailPage extends StatefulWidget {
   });
 
   @override
-  State<ImageDetailPage> createState() => _ImageDetailPageState();
+  Widget build(BuildContext context) => ReaderTheme(
+    child: _ImageDetailView(
+      repo: repo,
+      tagService: tagService,
+      items: items,
+      initialIndex: initialIndex,
+      initialPdfPage: initialPdfPage,
+      rangeBookmark: rangeBookmark,
+      initialPreloadItemId: initialPreloadItemId,
+      initialPageCountFuture: initialPageCountFuture,
+      initialReaderBytesFuture: initialReaderBytesFuture,
+    ),
+  );
+}
+
+class _ImageDetailView extends StatefulWidget {
+  final MediaRepository repo;
+  final TagService tagService;
+  final List<MediaItem> items;
+  final int initialIndex;
+  final int? initialPdfPage;
+  final PdfRangeBookmark? rangeBookmark;
+  final String? initialPreloadItemId;
+  final Future<int>? initialPageCountFuture;
+  final Future<Uint8List>? initialReaderBytesFuture;
+
+  const _ImageDetailView({
+    required this.repo,
+    required this.tagService,
+    required this.items,
+    required this.initialIndex,
+    this.initialPdfPage,
+    this.rangeBookmark,
+    this.initialPreloadItemId,
+    this.initialPageCountFuture,
+    this.initialReaderBytesFuture,
+  });
+
+  @override
+  State<_ImageDetailView> createState() => _ImageDetailPageState();
 }

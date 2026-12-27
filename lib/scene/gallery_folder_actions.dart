@@ -166,15 +166,15 @@ extension _GalleryFolderActions on _GalleryGridPageState {
       builder: (ctx) {
         return AlertDialog(
           title: const Text('フォルダ名を変更'),
-          content: TextField(
+          content: LabeledField(label: '表示名（タイトル）', child: TextField(
             controller: controller,
             autofocus: true,
             decoration: const InputDecoration(
-              labelText: '表示名（タイトル）',
+              label: FieldLabel('表示名（タイトル）'),
               hintText: '例: 漫画 / 雑誌 / 保存用 など',
             ),
             onSubmitted: (_) => Navigator.of(ctx).pop(controller.text),
-          ),
+          )),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(null),
@@ -511,7 +511,7 @@ extension _GalleryFolderActions on _GalleryGridPageState {
       if (!deleted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('フォルダ本体の削除に失敗しました')));
+        ).showSnackBar(errorSnackBar('フォルダ本体の削除に失敗しました'));
         return;
       }
       if (existingItems.isNotEmpty) {
@@ -574,14 +574,14 @@ extension _GalleryFolderActions on _GalleryGridPageState {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('本当に削除しますか？'),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               const Text('登録のみ解除するのか、フォルダ本体と実ファイルまで削除するのかを確認してから実行してください。'),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text(
                 _folderLabel(raw),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               Text(
                 raw,
                 maxLines: 3,
@@ -589,7 +589,7 @@ extension _GalleryFolderActions on _GalleryGridPageState {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (!canHardDelete) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x12),
                 const Text('このフォルダでは実ファイル削除は使えないため、登録解除のみ行えます。'),
               ],
             ],
@@ -608,6 +608,7 @@ extension _GalleryFolderActions on _GalleryGridPageState {
             ),
             if (canHardDelete)
               FilledButton(
+                style: dangerButtonStyle(context),
                 onPressed: () => Navigator.pop(
                   context,
                   _RegisteredFolderRemovalAction.deleteFiles,

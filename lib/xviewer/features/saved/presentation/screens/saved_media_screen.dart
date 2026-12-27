@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../core/constants/app_routes.dart';
 import '../../../../core/constants/storage_keys.dart';
 import '../../../../domain/models/saved_media_record.dart';
@@ -19,6 +20,8 @@ import '../providers/saved_media_controller.dart';
 import '../widgets/creator_lookup_refresh.dart';
 import '../widgets/creator_site_badges.dart';
 import '../widgets/saved_media_filter_bar.dart';
+import '../../../../../widgets/cover_parts.dart';
+import '../../../../../widgets/design_parts.dart';
 
 class SavedMediaScreen extends ConsumerStatefulWidget {
   const SavedMediaScreen({super.key});
@@ -31,8 +34,7 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
   static const int _defaultPreferredColumnCount = 2;
   static const int _maxPreferredColumnCount = 5;
   static const double _minTileWidth = 120;
-  static const double _gridSpacing = 8;
-  static const double _gridHorizontalPadding = 32;
+  static const double _gridSpacing = Space.x16;
 
   late final TextEditingController _tagQueryController;
   int _preferredColumnCount = _defaultPreferredColumnCount;
@@ -107,12 +109,16 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
   }
 
   int _computeEffectiveColumnCount(double width) {
-    final availableWidth = (width - _gridHorizontalPadding).clamp(
-      _minTileWidth,
+    // Larger text needs wider tiles, so fewer fit in a row.
+    final minTileWidth = MediaQuery.textScalerOf(
+      context,
+    ).scale(_minTileWidth);
+    final availableWidth = (width - context.pageMargin * 2).clamp(
+      minTileWidth,
       double.infinity,
     );
     final maxColumnsByWidth =
-        ((availableWidth + _gridSpacing) / (_minTileWidth + _gridSpacing))
+        ((availableWidth + _gridSpacing) / (minTileWidth + _gridSpacing))
             .floor()
             .clamp(1, _maxPreferredColumnCount);
     return _preferredColumnCount < maxColumnsByWidth
@@ -120,8 +126,42 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
         : maxColumnsByWidth;
   }
 
+  Future<void> _syncHostImages() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final count = await ref
+        .read(savedMediaControllerProvider.notifier)
+        .syncHostSavedImages();
+    if (context.mounted) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            count == 0
+                ? 'Host Xsaved_images に同期対象がありません'
+                : 'Host Xsaved_images から $count 件同期しました',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openGalleryApp() async {
+    try {
+      await ref
+          .read(savedMediaControllerProvider.notifier)
+          .openGalleryApp();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(errorSnackBar(error.toString()));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    // A phone has no room for every button next to the title.
+    final narrow = MediaQuery.sizeOf(context).width < Breakpoint.medium;
     final savedState = ref.watch(savedMediaControllerProvider);
     final savedItemsLabel = ref.watch(
       appPreferencesProvider.select((value) => value.savedItemsLabel),
@@ -156,24 +196,9 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Search visible creators',
           ),
-          IconButton(
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final count = await ref
-                  .read(savedMediaControllerProvider.notifier)
-                  .syncHostSavedImages();
-              if (context.mounted) {
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      count == 0
-                          ? 'Host Xsaved_images に同期対象がありません'
-                          : 'Host Xsaved_images から $count 件同期しました',
-                    ),
-                  ),
-                );
-              }
-            },
+          if (!narrow)
+            IconButton(
+            onPressed: _syncHostImages,
             icon: const Icon(Icons.cloud_sync_rounded),
             tooltip: 'Sync host Xsaved_images',
           ),
@@ -190,12 +215,24 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
                   break;
               }
             },
-            itemBuilder: (context) => const [
+            itemBuilder: (context) => [
               PopupMenuItem<String>(
+                enabled: false,
+                child: FutureBuilder<String>(
+                  future: ref
+                      .read(savedMediaControllerProvider.notifier)
+                      .getStorageDirectory(),
+                  builder: (context, snapshot) => Text(
+                    'Storage: ${snapshot.data ?? 'Checking...'}',
+                    style: context.text.bodySmall,
+                  ),
+                ),
+              ),
+              const PopupMenuItem<String>(
                 value: 'change',
                 child: Text('Change local preview cache'),
               ),
-              PopupMenuItem<String>(
+              const PopupMenuItem<String>(
                 value: 'reset',
                 child: Text('Reset local preview cache'),
               ),
@@ -216,10 +253,10 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
                       children: [
                         Icon(
                           Icons.grid_view_rounded,
-                          size: 18,
-                          color: Theme.of(context).colorScheme.primary,
+                          size: IconSize.x20,
+                          color: Theme.of(context).colorScheme.secondary,
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: Space.x12),
                         Text('$value column${value == 1 ? '' : 's'}'),
                       ],
                     ),
@@ -229,65 +266,70 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
             },
             icon: const Icon(Icons.grid_view_rounded),
           ),
-          IconButton(
-            onPressed: () async {
-              try {
-                await ref
-                    .read(savedMediaControllerProvider.notifier)
-                    .openGalleryApp();
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(error.toString())));
-                }
-              }
-            },
+          if (!narrow)
+            IconButton(
+            onPressed: _openGalleryApp,
             icon: const Icon(Icons.photo_library_outlined),
             tooltip: 'Open gallery app',
           ),
-          IconButton(
+          if (!narrow)
+            IconButton(
             onPressed: _showAppPreferencesDialog,
             icon: const Icon(Icons.tune_rounded),
             tooltip: 'Display settings',
           ),
+          if (narrow)
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'More',
+              onSelected: (action) => action(),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: _syncHostImages,
+                  child: const Text('Sync host Xsaved_images'),
+                ),
+                PopupMenuItem(
+                  value: _openGalleryApp,
+                  child: const Text('Open gallery app'),
+                ),
+                PopupMenuItem(
+                  value: _showAppPreferencesDialog,
+                  child: const Text('Display settings'),
+                ),
+              ],
+            ),
         ],
       ),
       body: Column(
         children: [
-          FutureBuilder<String>(
-            future: ref
-                .read(savedMediaControllerProvider.notifier)
-                .getStorageDirectory(),
-            builder: (context, snapshot) {
-              return Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Text(
-                  'Storage: ${snapshot.data ?? 'Checking...'}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              );
-            },
-          ),
-          SavedMediaFilterBar(
-            filter: filter,
-            authors: authors,
-            suggestedTags: tags,
-            tagQueryController: _tagQueryController,
-            onSelectAuthor: (value) {
-              ref.read(savedMediaFilterProvider.notifier).setAuthor(value);
-            },
-            onToggleFavoritesOnly: () {
-              ref.read(savedMediaFilterProvider.notifier).toggleFavoritesOnly();
-            },
-            onTagQueryChanged: (value) {
-              ref.read(savedMediaFilterProvider.notifier).setTagQuery(value);
-            },
-            onClearFilters: () {
-              ref.read(savedMediaFilterProvider.notifier).clear();
-            },
+          // The filters scroll on a short window, so the pictures stay visible.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  SavedMediaFilterBar(
+                    filter: filter,
+                    authors: authors,
+                    suggestedTags: tags,
+                    tagQueryController: _tagQueryController,
+                    onSelectAuthor: (value) {
+                      ref.read(savedMediaFilterProvider.notifier).setAuthor(value);
+                    },
+                    onToggleFavoritesOnly: () {
+                      ref.read(savedMediaFilterProvider.notifier).toggleFavoritesOnly();
+                    },
+                    onTagQueryChanged: (value) {
+                      ref.read(savedMediaFilterProvider.notifier).setTagQuery(value);
+                    },
+                    onClearFilters: () {
+                      ref.read(savedMediaFilterProvider.notifier).clear();
+                    },
+                  ),
+                ],
+              ),
+            ),
           ),
           Expanded(
             child: AsyncValueView(
@@ -326,7 +368,7 @@ class _SavedMediaScreenState extends ConsumerState<SavedMediaScreen> {
                         : 0.82;
 
                     return GridView.builder(
-                      padding: const EdgeInsets.all(16),
+                      padding: EdgeInsets.all(context.pageMargin),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: effectiveColumnCount,
                         crossAxisSpacing: _gridSpacing,
@@ -403,55 +445,34 @@ class _AuthorGroupCard extends StatelessWidget {
     final previewFile = File(record.previewFilePath);
     final theme = Theme.of(context);
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return InkWell(
+        borderRadius: BorderRadius.circular(Corner.x12),
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(Corner.x12),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       previewFile.existsSync()
                           ? Image.file(previewFile, fit: BoxFit.cover)
-                          : const ColoredBox(
-                              color: Color(0xFFE5E7EB),
+                          : ColoredBox(
+                              color: context.colors.surface,
                               child: Icon(Icons.image_not_supported_outlined),
                             ),
                       Positioned(
-                        right: 8,
-                        bottom: 8,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.58),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 5,
-                            ),
-                            child: Text(
-                              '${group.records.length}',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
+                        right: Space.x8,
+                        bottom: Space.x8,
+                        child: CoverBadge('${group.records.length}'),
                       ),
                     ],
                   ),
                 ),
               ),
-              SizedBox(height: compactMode ? 8 : 12),
+              SizedBox(height: compactMode ? Space.x8 : Space.x12),
               Text(
                 record.authorName,
                 maxLines: 1,
@@ -469,8 +490,6 @@ class _AuthorGroupCard extends StatelessWidget {
               CreatorSiteBadges(record: record, compact: compactMode),
             ],
           ),
-        ),
-      ),
     );
   }
 }

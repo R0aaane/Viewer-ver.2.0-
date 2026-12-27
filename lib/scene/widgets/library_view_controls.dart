@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+
 /// Presentation preferences only; changing these never changes the result set.
 class LibraryViewControls extends StatelessWidget {
   const LibraryViewControls({
@@ -80,7 +82,7 @@ class LibraryQueryChips extends StatelessWidget {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: tokens.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: Space.x8),
             itemBuilder: (_, index) => InputChip(
               label: Text(tokens[index]),
               deleteButtonTooltipMessage: 'この検索条件を解除',

@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../models/tag.dart';
+import 'design_parts.dart';
 
 const galleryTagCategoryLabels = {
   TagCategory.artist: 'アーティスト',
@@ -142,19 +144,19 @@ class _GalleryTagPickerState extends State<GalleryTagPicker> {
         .where((candidate) => candidate.tag.name.toLowerCase().contains(needle))
         .toList();
     return Dialog(
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: const EdgeInsets.all(Space.x16),
       child: SizedBox(
         width: 520,
         height: 560,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(Space.x16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
                   const Icon(Icons.manage_search_outlined),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x8),
                   Expanded(
                     child: Text(
                       'タグから探す',
@@ -169,10 +171,10 @@ class _GalleryTagPickerState extends State<GalleryTagPicker> {
                 ],
               ),
               const Text('現在のフォルダ内のPDFから選択します。'),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Wrap(
-                spacing: 8,
-                runSpacing: 4,
+                spacing: Space.x8,
+                runSpacing: Space.x4,
                 children: [
                   for (final entry in galleryTagCategoryLabels.entries)
                     ChoiceChip(
@@ -182,28 +184,28 @@ class _GalleryTagPickerState extends State<GalleryTagPicker> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
-              TextField(
+              const SizedBox(height: Space.x24),
+              LabeledField(label: '名前の一部で絞り込み', child: TextField(
                 decoration: const InputDecoration(
-                  labelText: '名前の一部で絞り込み',
+                  label: FieldLabel('名前の一部で絞り込み'),
                   hintText: '未入力でも一覧から選べます',
                   prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(),
                   isDense: true,
                 ),
                 onChanged: (value) => setState(() => _query = value),
-              ),
+              )),
               Row(
                 children: [
                   Expanded(child: Text('${options.length}候補')),
-                  DropdownButton<bool>(
+                  SelectBox(child: DropdownButton<bool>(
+                    style: context.text.bodyLarge,
                     value: _byName,
                     items: const [
                       DropdownMenuItem(value: false, child: Text('件数順')),
                       DropdownMenuItem(value: true, child: Text('名前順')),
                     ],
                     onChanged: (value) => setState(() => _byName = value!),
-                  ),
+                  )),
                 ],
               ),
               const Divider(height: 1),
@@ -226,7 +228,7 @@ class _GalleryTagPickerState extends State<GalleryTagPicker> {
                               matchesGalleryTags([option.tag], [selected]);
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 8,
+                              horizontal: Space.x8,
                             ),
                             selected: active,
                             leading:
@@ -248,8 +250,8 @@ class _GalleryTagPickerState extends State<GalleryTagPicker> {
                               children: [
                                 if (active)
                                   const Padding(
-                                    padding: EdgeInsets.only(right: 6),
-                                    child: Icon(Icons.check_circle, size: 18),
+                                    padding: EdgeInsets.only(right: Space.x8),
+                                    child: Icon(Icons.check_circle, size: IconSize.x20),
                                   ),
                                 Text(
                                   '${option.count}件',
@@ -296,13 +298,13 @@ class _TagPreviewState extends State<_TagPreview> {
     width: 40,
     height: 52,
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(Corner.x4),
       child: ColoredBox(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         child: FutureBuilder<Uint8List?>(
           future: _image,
           builder: (context, snapshot) {
-            const placeholder = Icon(Icons.picture_as_pdf_outlined, size: 22);
+            const placeholder = Icon(Icons.picture_as_pdf_outlined, size: IconSize.x24);
             final bytes = snapshot.data;
             return bytes == null
                 ? placeholder

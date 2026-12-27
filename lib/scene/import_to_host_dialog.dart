@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../app/design_tokens.dart';
 import '../database/tag_service.dart';
 import '../models/mediaItem.dart';
 import '../models/tag.dart';
 import '../repository/mediaRepository.dart';
 import '../services/controller_navigation_service.dart';
+import '../widgets/design_parts.dart';
 
 class ImportToHostDialog {
   const ImportToHostDialog._();
@@ -745,7 +747,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
     return SafeArea(
       top: false,
       child: AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
+        duration: Motion.open,
         curve: Curves.easeOut,
         padding: EdgeInsets.only(bottom: bottomInset),
         child: Align(
@@ -757,20 +759,22 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
               elevation: 20,
               clipBehavior: Clip.antiAlias,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
+                top: Radius.circular(Corner.x16),
               ),
               child: Column(
                 children: [
                   _SheetHeader(onClose: () => Navigator.of(context).pop()),
                   Divider(
                     height: 1,
-                    color: colorScheme.outline.withValues(alpha: 0.16),
+                    color: colorScheme.outlineVariant,
                   ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final horizontalPadding =
-                            constraints.maxWidth >= 720 ? 28.0 : 20.0;
+                            constraints.maxWidth >= Breakpoint.medium
+                                ? Space.x24
+                                : Space.x16;
                         return Scrollbar(
                           controller: _sheetScrollController,
                           child: SingleChildScrollView(
@@ -779,9 +783,9 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                                 ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: EdgeInsets.fromLTRB(
                               horizontalPadding,
-                              20,
+                              Space.x24,
                               horizontalPadding,
-                              24,
+                              Space.x24,
                             ),
                             child: _buildContent(context),
                           ),
@@ -808,16 +812,16 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSourceKindSection(context),
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.x16),
         _buildSelectionSection(context),
         if (_sourceKind == ImportSourceKind.folder &&
             _selectedMediaItems.isNotEmpty) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           _buildImportMethodSection(context),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.x16),
         _buildTagSection(context),
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.x16),
         _buildExecutionSection(context),
       ],
     );
@@ -840,7 +844,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                 : () => _pickSelection(ImportSourceKind.files),
             statusLabel: _sourceKindStatusLabel(ImportSourceKind.files),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _ImportModeCard(
             title: '画像フォルダ',
             description: '画像フォルダを選びます。ホスト側PDF化が必要な場合はこちらです。',
@@ -852,7 +856,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
             statusLabel: _sourceKindStatusLabel(ImportSourceKind.folder),
           ),
           if (_pickingSelection) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             const LinearProgressIndicator(),
           ],
         ],
@@ -880,8 +884,8 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: [
               _SelectionStatChip(
                 icon: Icons.inventory_2_outlined,
@@ -910,7 +914,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           Align(
             alignment: Alignment.centerRight,
             child: OutlinedButton.icon(
@@ -924,38 +928,38 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           _SummaryField(label: '選択元種別', value: _sourceKindLabel()),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _SummaryField(label: '選択名', value: _selectionName()),
           if (_sourceKind == ImportSourceKind.folder &&
               sourceRoot.isNotEmpty &&
               sourceLocationCounts.length <= 1) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             _SummaryField(label: '選択フォルダ', value: sourceRoot),
           ],
           if (_sourceKind == ImportSourceKind.folder &&
               sourceLocationCounts.length > 1) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             _SummaryField(
               label: '選択フォルダ数',
               value: '${sourceLocationCounts.length} フォルダ',
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _SummaryField(
             label: 'パス / URI',
             value: _selectionPathSummary(),
           ),
           if (_sourceKind == ImportSourceKind.files &&
               sourceLocations.length > 1) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             _SummaryField(
               label: '選択フォルダ数',
               value: '${sourceLocations.length} 箇所',
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           if (_sourceKind == ImportSourceKind.folder &&
               sourceLocationCounts.isNotEmpty) ...[
             Theme(
@@ -963,7 +967,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
               child: ExpansionTile(
                 initiallyExpanded: sourceLocationCounts.length > 1,
                 tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(top: 8),
+                childrenPadding: const EdgeInsets.only(top: Space.x8),
                 title: const Text('選択フォルダを確認'),
                 subtitle: Text(
                   sourceLocationCounts.length > 1
@@ -973,7 +977,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                 children: [
                   for (final entry in sourceLocationCounts.entries)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.only(bottom: Space.x12),
                       child: _buildSelectedFolderTile(
                         context,
                         folderRaw: entry.key,
@@ -983,14 +987,14 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: Space.x16),
           ],
           Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
               initiallyExpanded: hasSelection,
               tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(top: 8),
+              childrenPadding: const EdgeInsets.only(top: Space.x8),
               title: const Text('選択したファイルを確認'),
               subtitle: Text(
                 !hasSelection
@@ -1004,7 +1008,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                   const _TagPlaceholder('上の選択方法から取り込み対象を選んでください。'),
                 for (final item in previewItems)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.only(bottom: Space.x12),
                     child: _SelectedMediaTile(
                       item: item,
                       kindLabel: item.kind == MediaKind.pdf ? 'PDF' : '画像',
@@ -1033,26 +1037,25 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
     final colorScheme = theme.colorScheme;
     final folderName = _displayNameFromRaw(folderRaw);
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x12),
       decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.18)),
+        color: context.colors.bg,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
+              color: colorScheme.secondary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(Corner.x12),
             ),
             alignment: Alignment.center,
-            child: Icon(Icons.folder_open_outlined, color: colorScheme.primary),
+            child: Icon(Icons.folder_open_outlined, color: colorScheme.secondary),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: Space.x12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1062,17 +1065,17 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Text(
                   '$itemCount 件を1つのPDFとして取り込み',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Tooltip(
                   message: folderRaw,
                   child: Text(
@@ -1110,7 +1113,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
             onTap: () => _selectImportMode(_HostImportMode.keepFiles),
             statusLabel: '現在の処理',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _ImportModeCard(
             title: 'ホスト側でPDF化して取り込む',
             description: optionDisabledReason ??
@@ -1128,26 +1131,26 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
                     ? '利用可能'
                     : '未接続',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _InlineNotice(
             icon: Icons.smartphone_outlined,
             text: 'この画面では Android 端末上のローカルPDF変換は行いません。',
           ),
           if (_isHostPdfSelected) ...[
-            const SizedBox(height: 12),
-            TextField(
+            const SizedBox(height: Space.x24),
+            LabeledField(label: '生成PDF名', child: TextField(
               controller: _hostPdfNameController,
               onChanged: (_) => setState(() {}),
               textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
-                labelText: '生成PDF名',
+                label: FieldLabel('生成PDF名'),
                 hintText: '選択元フォルダ名を初期値にします',
                 helperText: '拡張子 .pdf は自動で付与されます',
               ),
-            ),
+            )),
           ],
           if (executionWarning != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             _InlineNotice(
               icon: Icons.info_outline,
               text: executionWarning,
@@ -1194,7 +1197,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
               onDeletedTag: (value) => _removeTag(_artistTags, value),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           _TagEditorBlock(
             title: 'series',
             subtitle: 'シリーズは1件まで設定します。',
@@ -1223,7 +1226,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
               onDeletedTag: (value) => _removeTag(_seriesTags, value),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           _TagEditorBlock(
             title: 'character',
             subtitle: 'キャラクタータグは複数追加できます。',
@@ -1252,7 +1255,7 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
               onDeletedTag: (value) => _removeTag(_characterTags, value),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           _TagEditorBlock(
             title: 'free',
             subtitle: '自由タグは複数追加できます。',
@@ -1289,10 +1292,10 @@ class _ImportToHostSheetState extends State<ImportToHostSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _SummaryField(label: '送信先', value: 'ホストPC / library'),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _SummaryField(label: '実行内容', value: _executionSummaryForDisplay()),
           if (_hostPdfExecutionWarning() != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             _InlineNotice(
               icon: Icons.warning_amber_rounded,
               text: _hostPdfExecutionWarning()!,
@@ -1316,7 +1319,7 @@ class _SheetHeader extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 16, 16),
+      padding: const EdgeInsets.fromLTRB(Space.x24, Space.x12, Space.x16, Space.x16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1326,12 +1329,12 @@ class _SheetHeader extends StatelessWidget {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: colorScheme.outline.withValues(alpha: 0.36),
-                borderRadius: BorderRadius.circular(999),
+                color: colorScheme.outline,
+                borderRadius: BorderRadius.circular(Corner.full),
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: Space.x16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1340,7 +1343,7 @@ class _SheetHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('ホストへ取り込み', style: textTheme.titleLarge),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: Space.x8),
                     Text(
                       '選択内容、取り込み方法、タグ、実行内容を1画面で確認できます。',
                       style: textTheme.bodyMedium?.copyWith(
@@ -1382,12 +1385,12 @@ class _BottomActionBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: colorScheme.surface,
         border: Border(
-          top: BorderSide(color: colorScheme.outline.withValues(alpha: 0.16)),
+          top: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        minimum: const EdgeInsets.fromLTRB(Space.x24, Space.x12, Space.x24, Space.x12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1398,7 +1401,7 @@ class _BottomActionBar extends StatelessWidget {
                   color: colorScheme.error,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: Space.x12),
             ],
             LayoutBuilder(
               builder: (context, constraints) {
@@ -1411,7 +1414,7 @@ class _BottomActionBar extends StatelessWidget {
                         icon: const Icon(Icons.cloud_upload_outlined),
                         label: const Text('ホストへ取り込む'),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: Space.x12),
                       OutlinedButton(
                         onPressed: onCancel,
                         child: const Text('キャンセル'),
@@ -1427,7 +1430,7 @@ class _BottomActionBar extends StatelessWidget {
                         child: const Text('キャンセル'),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: Space.x12),
                     Expanded(
                       child: FilledButton.icon(
                         onPressed: onSubmit,
@@ -1456,17 +1459,16 @@ class _SelectionStatChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: Space.x12, vertical: Space.x8),
       decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.18)),
+        color: context.colors.bg,
+        borderRadius: BorderRadius.circular(Corner.full),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: colorScheme.primary),
-          const SizedBox(width: 8),
+          Icon(icon, size: IconSize.x20, color: colorScheme.secondary),
+          const SizedBox(width: Space.x8),
           Text(label),
         ],
       ),
@@ -1496,26 +1498,25 @@ class _SelectedMediaTile extends StatelessWidget {
         : Icons.image_outlined;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x12),
       decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.18)),
+        color: context.colors.bg,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
+              color: colorScheme.secondary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(Corner.x12),
             ),
             alignment: Alignment.center,
-            child: Icon(icon, color: colorScheme.primary),
+            child: Icon(icon, color: colorScheme.secondary),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: Space.x12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1525,17 +1526,17 @@ class _SelectedMediaTile extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Text(
                   '$kindLabel / $sizeLabel',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Tooltip(
                   message: item.id.trim().isNotEmpty ? item.id : item.folderRaw,
                   child: Text(
@@ -1572,20 +1573,17 @@ class _SectionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(
-          alpha: theme.brightness == Brightness.dark ? 0.22 : 0.42,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.18)),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: theme.textTheme.titleMedium),
           if (description != null) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: Space.x4),
             Text(
               description!,
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1593,7 +1591,7 @@ class _SectionCard extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           child,
         ],
       ),
@@ -1609,24 +1607,20 @@ class _SummaryField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final trimmed = value.trim().isEmpty ? '未設定' : value.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 6),
+        const SizedBox(height: Space.x8),
         Tooltip(
           message: trimmed,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(Space.x12),
             decoration: BoxDecoration(
-              color: colorScheme.surface.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: colorScheme.outline.withValues(alpha: 0.18),
-              ),
+              color: context.colors.bg,
+              borderRadius: BorderRadius.circular(Corner.x12),
             ),
             child: Text(
               trimmed,
@@ -1662,49 +1656,49 @@ class _ImportModeCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final enabled = onTap != null;
     final borderColor = selected
-        ? colorScheme.primary
-        : colorScheme.outline.withValues(alpha: 0.18);
+        ? colorScheme.secondary
+        : colorScheme.outline;
     final backgroundColor = selected
-        ? colorScheme.primary.withValues(alpha: 0.08)
-        : colorScheme.surface.withValues(alpha: enabled ? 0.55 : 0.35);
+        ? context.colors.selected
+        : context.colors.bg;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(Corner.x16),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(Space.x16),
         decoration: BoxDecoration(
           color: backgroundColor,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(Corner.x16),
           border: Border.all(color: borderColor, width: selected ? 1.5 : 1),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 44,
-              height: 44,
+              width: 48,
+              height: 48,
               decoration: BoxDecoration(
-                color: (selected ? colorScheme.primary : colorScheme.outline)
+                color: (selected ? colorScheme.secondary : colorScheme.outline)
                     .withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(Corner.x12),
               ),
               alignment: Alignment.center,
               child: Icon(
                 icon,
                 color: selected
-                    ? colorScheme.primary
+                    ? colorScheme.secondary
                     : colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: Space.x12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: Space.x8,
+                    runSpacing: Space.x8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
@@ -1715,14 +1709,14 @@ class _ImportModeCard extends StatelessWidget {
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: Space.x8,
+                          vertical: Space.x4,
                         ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? colorScheme.primary.withValues(alpha: 0.14)
+                              ? colorScheme.secondary.withValues(alpha: 0.14)
                               : colorScheme.surface,
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(Corner.full),
                         ),
                         child: Text(
                           statusLabel,
@@ -1731,7 +1725,7 @@ class _ImportModeCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: Space.x8),
                   Text(
                     description,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1745,13 +1739,13 @@ class _ImportModeCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: Space.x12),
             Icon(
               selected
                   ? Icons.radio_button_checked
                   : Icons.radio_button_unchecked,
               color: selected
-                  ? colorScheme.primary
+                  ? colorScheme.secondary
                   : colorScheme.onSurfaceVariant,
             ),
           ],
@@ -1775,20 +1769,20 @@ class _InlineNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final accent = isWarning ? colorScheme.error : colorScheme.primary;
+    final accent = isWarning ? colorScheme.error : colorScheme.secondary;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x12),
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: accent.withValues(alpha: 0.18)),
+        borderRadius: BorderRadius.circular(Corner.x16),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: accent),
-          const SizedBox(width: 10),
+          Icon(icon, size: IconSize.x20, color: accent),
+          const SizedBox(width: Space.x12),
           Expanded(
             child: Text(
               text,
@@ -1818,24 +1812,23 @@ class _TagEditorBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.18)),
+        color: context.colors.bg,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 4),
+          const SizedBox(height: Space.x4),
           Text(
             subtitle,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: Space.x16),
           child,
         ],
       ),
@@ -1876,15 +1869,15 @@ class _TagInputSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final field = TextField(
+    final field = LabeledField(label: inputLabel, child: TextField(
       controller: controller,
       onChanged: onChanged,
       onSubmitted: (_) => onAdd(),
       textInputAction: TextInputAction.done,
       minLines: 1,
       maxLines: 2,
-      decoration: InputDecoration(labelText: inputLabel, hintText: hintText),
-    );
+      decoration: InputDecoration(label: FieldLabel(inputLabel), hintText: hintText),
+    ));
     final action = OutlinedButton.icon(
       onPressed: onAdd,
       icon: const Icon(Icons.add),
@@ -1901,55 +1894,55 @@ class _TagInputSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   field,
-                  const SizedBox(height: 10),
+                  const SizedBox(height: Space.x12),
                   Align(alignment: Alignment.centerRight, child: action),
                 ],
               );
             }
             return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(child: field),
-                const SizedBox(width: 12),
-                Padding(padding: const EdgeInsets.only(top: 6), child: action),
+                const SizedBox(width: Space.x12),
+                action,
               ],
             );
           },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.x16),
         Text('設定済みタグ', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: Space.x8),
         if (selectedTags.isEmpty)
           _TagPlaceholder(selectedEmptyText)
         else
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: selectedTags
                 .map(
                   (entry) => InputChip(
-                    avatar: const Icon(Icons.check, size: 18),
+                    avatar: const Icon(Icons.check, size: IconSize.x20),
                     label: _ChipText(entry),
                     onDeleted: () => onDeletedTag(entry),
                   ),
                 )
                 .toList(growable: false),
           ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.x16),
         Text('候補タグ', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: Space.x8),
         if (loadingSuggestions)
           const _TagLoadingState()
         else if (suggestions.isEmpty)
           _TagPlaceholder(suggestionEmptyText)
         else
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: suggestions
                 .map(
                   (entry) => ActionChip(
-                    avatar: const Icon(Icons.add, size: 18),
+                    avatar: const Icon(Icons.add, size: IconSize.x20),
                     label: _ChipText(entry),
                     onPressed: () => onSuggestionPressed(entry),
                   ),
@@ -1971,10 +1964,10 @@ class _TagPlaceholder extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.18)),
+        borderRadius: BorderRadius.circular(Corner.x16),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Text(
         text,
@@ -1998,10 +1991,12 @@ class _TagLoadingState extends StatelessWidget {
           height: 16,
           child: CircularProgressIndicator(strokeWidth: 2),
         ),
-        const SizedBox(width: 10),
-        Text(
-          '候補を読み込み中...',
-          style: Theme.of(context).textTheme.bodySmall,
+        const SizedBox(width: Space.x12),
+        Expanded(
+          child: Text(
+            '候補を読み込み中…',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
       ],
     );

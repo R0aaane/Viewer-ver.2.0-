@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../app/xviewer_shell_controller.dart';
 import '../../../../core/constants/app_routes.dart';
 import '../../../../widgets/async_value_view.dart';
@@ -50,8 +51,8 @@ class LoginScreen extends ConsumerWidget {
             return Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(Space.x24),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -60,15 +61,15 @@ class LoginScreen extends ConsumerWidget {
                         'Xviewer',
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: Space.x12),
                       Text(
                         'MVP for collecting image posts from your X timeline.',
                         style: Theme.of(context).textTheme.bodyLarge,
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: Space.x24),
                       Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(20),
+                          padding: EdgeInsets.all(context.cardPadding),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -78,13 +79,13 @@ class LoginScreen extends ConsumerWidget {
                                     ? 'Logged out'
                                     : 'Logged in: @${user.username}',
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: Space.x8),
                               Text(
                                 'Mode: ${auth.loginModeLabel}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                               if (auth.session != null) ...[
-                                const SizedBox(height: 4),
+                                const SizedBox(height: Space.x4),
                                 Text(
                                   'Session user: ${auth.session!.displayName}',
                                   style: Theme.of(context).textTheme.bodySmall,
@@ -94,7 +95,7 @@ class LoginScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: Space.x16),
                       FilledButton.icon(
                         onPressed: () async {
                           await ref
@@ -105,7 +106,7 @@ class LoginScreen extends ConsumerWidget {
                         label: const Text('Sign in with X'),
                       ),
                       if (user != null) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: Space.x12),
                         OutlinedButton(
                           onPressed: () => context.go(AppRoutes.timeline),
                           child: const Text('Open timeline'),

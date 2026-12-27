@@ -260,7 +260,7 @@ extension _DetailActions on _ImageDetailPageState {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('範囲ブックマークを開けませんでした')),
+        errorSnackBar('範囲ブックマークを開けませんでした'),
       );
     }
   }
@@ -286,7 +286,7 @@ extension _DetailActions on _ImageDetailPageState {
       setState(() => _isBookmarked = !next);
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('しおりの更新に失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('しおりの更新に失敗しました: $error'));
     }
   }
 
@@ -348,7 +348,7 @@ extension _DetailActions on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('名前の変更に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('名前の変更に失敗しました: $e'));
     }
   }
 
@@ -412,7 +412,8 @@ extension _DetailActions on _ImageDetailPageState {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('キャンセル'),
           ),
-          TextButton(
+          FilledButton(
+            style: dangerButtonStyle(ctx),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('削除'),
           ),
@@ -430,7 +431,7 @@ extension _DetailActions on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('削除に失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('削除に失敗しました: $error'));
       return;
     }
     if (!mounted) return;
@@ -438,7 +439,7 @@ extension _DetailActions on _ImageDetailPageState {
     if (!deleted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('削除に失敗しました')));
+      ).showSnackBar(errorSnackBar('削除に失敗しました'));
       return;
     }
 
@@ -478,7 +479,7 @@ extension _DetailActions on _ImageDetailPageState {
     if (_totalPages <= 1) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('最後の1ページは削除できません')));
+      ).showSnackBar(errorSnackBar('最後の1ページは削除できません'));
       return;
     }
 
@@ -497,7 +498,8 @@ extension _DetailActions on _ImageDetailPageState {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('キャンセル'),
           ),
-          TextButton(
+          FilledButton(
+            style: dangerButtonStyle(ctx),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('削除'),
           ),
@@ -531,7 +533,7 @@ extension _DetailActions on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('ページ削除に失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('ページ削除に失敗しました: $error'));
     }
   }
 }

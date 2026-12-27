@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf_viewer/widgets/design_parts.dart';
 import 'package:pdf_viewer/scene/generation_chat_review.dart';
 
 void main() {
@@ -40,7 +41,10 @@ void main() {
     expect(find.textContaining('ControlNet'), findsOneWidget);
     await tester.tap(find.text('プロンプトと詳細設定'));
     await tester.pumpAndSettle();
-    final steps = find.widgetWithText(TextFormField, 'ステップ数');
+    final steps = find.descendant(
+      of: find.widgetWithText(LabeledField, 'ステップ数'),
+      matching: find.byType(TextFormField),
+    );
     final generate = find.widgetWithText(FilledButton, 'この内容で生成する');
     expect(find.text('25'), findsOneWidget);
     await tester.enterText(steps, '99');

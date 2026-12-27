@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../models/saved_media_filter_state.dart';
+import '../../../../../widgets/cover_parts.dart';
+import '../../../../../widgets/design_parts.dart';
 
 class SavedMediaFilterBar extends StatelessWidget {
   const SavedMediaFilterBar({
@@ -26,91 +29,65 @@ class SavedMediaFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      color: theme.colorScheme.surfaceContainerHighest,
+      padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x12, context.pageMargin, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          ChipRow(
             children: [
-              SizedBox(
-                width: 220,
-                child: OutlinedButton.icon(
-                  onPressed: () => _showAuthorPicker(context),
-                  icon: const Icon(Icons.person_search_rounded),
-                  label: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      filter.authorUsername == null
-                          ? 'All authors'
-                          : '@${filter.authorUsername}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 14,
-                    ),
-                    alignment: Alignment.centerLeft,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+              ActionChip(
+                avatar: const Icon(
+                  Icons.person_search_rounded,
+                  size: IconSize.x20,
                 ),
-              ),
-              SizedBox(
-                width: 260,
-                child: TextFormField(
-                  controller: tagQueryController,
-                  decoration: const InputDecoration(
-                    labelText: 'Search tag',
-                    hintText: 'art, ref, memo...',
-                    prefixIcon: Icon(Icons.tag_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: onTagQueryChanged,
+                label: Text(
+                  filter.authorUsername == null
+                      ? 'All authors'
+                      : '@${filter.authorUsername}',
                 ),
+                backgroundColor: filter.authorUsername == null
+                    ? null
+                    : context.colors.selected,
+                onPressed: () => _showAuthorPicker(context),
               ),
               FilterChip(
                 selected: filter.onlyFavorites,
                 onSelected: (_) => onToggleFavoritesOnly(),
                 label: const Text('Favorites only'),
-                avatar: const Icon(Icons.favorite_border),
+                showCheckmark: false,
+                avatar: Icon(
+                  filter.onlyFavorites ? Icons.favorite : Icons.favorite_border,
+                  size: IconSize.x20,
+                ),
               ),
               if (filter.hasActiveFilters)
-                TextButton.icon(
+                ActionChip(
                   onPressed: onClearFilters,
-                  icon: const Icon(Icons.clear_rounded),
+                  avatar: const Icon(Icons.clear_rounded, size: IconSize.x20),
                   label: const Text('Clear'),
+                ),
+              for (final tag in suggestedTags.take(12))
+                FilterChip(
+                  selected: filter.tagQuery == tag,
+                  showCheckmark: false,
+                  onSelected: (selected) =>
+                      onTagQueryChanged(selected ? tag : ''),
+                  label: Text('#$tag'),
                 ),
             ],
           ),
-          if (suggestedTags.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: suggestedTags.take(12).map((tag) {
-                final isActive = filter.tagQuery == tag;
-                return ActionChip(
-                  onPressed: () => onTagQueryChanged(isActive ? '' : tag),
-                  label: Text('#$tag'),
-                  backgroundColor: isActive
-                      ? theme.colorScheme.secondaryContainer
-                      : null,
-                );
-              }).toList(growable: false),
+          const SizedBox(height: Space.x12),
+          LabeledField(label: 'Search tag', child: TextFormField(
+            controller: tagQueryController,
+            decoration: const InputDecoration(
+              label: FieldLabel('Search tag'),
+              hintText: 'art, ref, memo...',
+              prefixIcon: Icon(Icons.tag_rounded),
             ),
-          ],
+            onChanged: onTagQueryChanged,
+          )),
         ],
       ),
     );
@@ -152,7 +129,7 @@ class SavedMediaFilterBar extends StatelessWidget {
                         children: [
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                            padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x12, context.pageMargin, Space.x12),
                             color: theme.colorScheme.secondaryContainer,
                             child: Text(
                               section.key,
@@ -163,7 +140,6 @@ class SavedMediaFilterBar extends StatelessWidget {
                           ),
                           ...section.value.map((author) {
                             return ListTile(
-                              dense: true,
                               leading: const Icon(Icons.person_outline_rounded),
                               title: Text(
                                 '@$author',

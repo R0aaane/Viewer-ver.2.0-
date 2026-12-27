@@ -5,6 +5,7 @@ import '../features/settings/presentation/providers/app_preferences_controller.d
 import 'router.dart';
 import 'theme.dart';
 import 'xviewer_shell_controller.dart';
+import '../../widgets/design_parts.dart';
 
 class XViewerApp extends ConsumerWidget {
   const XViewerApp({super.key, this.onClose});
@@ -23,7 +24,16 @@ class XViewerApp extends ConsumerWidget {
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(
           useBlackBackground: preferences.useBlackBackground,
+          brightness: Brightness.light,
         ),
+        darkTheme: buildAppTheme(
+          useBlackBackground: preferences.useBlackBackground,
+        ),
+        themeMode: preferences.useBlackBackground
+            ? ThemeMode.dark
+            : ThemeMode.system,
+        builder: (context, child) =>
+            AppMessenger(child: child ?? const SizedBox.shrink()),
         routerConfig: router,
       ),
     );

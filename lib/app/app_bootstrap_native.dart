@@ -13,6 +13,7 @@ import '../services/host_api_server_service.dart';
 import 'app_bootstrap_shared.dart';
 import 'app_content_mode.dart';
 import 'app_theme.dart';
+import '../widgets/design_parts.dart';
 
 Future<void> bootstrapApp() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,9 +65,14 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: AppContentModeConfig.isReader ? '紙魚' : '紙魚 R18',
-      theme: buildAppTheme(),
+      theme: buildAppTheme(brightness: Brightness.light),
+      darkTheme: buildAppTheme(),
       builder: (context, child) =>
-          ControllerNavigationShell(child: child ?? const SizedBox.shrink()),
+          AppMessenger(
+            child: ControllerNavigationShell(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
       home: GalleryGridPage(
         repo: repo,
         tagService: tagService,

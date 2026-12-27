@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+import '../../widgets/cover_parts.dart';
+
 /// Shared card layout for the library, with actions outside the cover image.
 class LibraryMediaCard extends StatelessWidget {
   const LibraryMediaCard({
@@ -9,27 +12,35 @@ class LibraryMediaCard extends StatelessWidget {
     required this.preview,
     this.listView = false,
     this.selected = false,
+    this.showCheck = true,
     this.isFavorite = false,
     this.onToggleFavorite,
     this.menu,
+    this.badge,
+    this.progress,
   });
   final String title;
   final String subtitle;
   final Widget preview;
   final bool listView;
   final bool selected;
+
+  /// False where being selected only means that its details are shown.
+  final bool showCheck;
   final bool isFavorite;
   final VoidCallback? onToggleFavorite;
   final Widget? menu;
+  final String? badge;
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final titleWidget = Text(
       title,
-      maxLines: listView ? 2 : 1,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: Theme.of(context).textTheme.bodyMedium,
+      style: Theme.of(context).textTheme.titleSmall,
     );
     final metadata = Text(
       subtitle,
@@ -48,7 +59,9 @@ class LibraryMediaCard extends StatelessWidget {
             icon: Icon(
               isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
             ),
-            color: isFavorite ? scheme.primary : scheme.onSurfaceVariant,
+            color: isFavorite
+                ? context.colors.rating
+                : scheme.onSurfaceVariant,
             onPressed: onToggleFavorite,
           ),
         if (menu != null) menu!,
@@ -59,38 +72,47 @@ class LibraryMediaCard extends StatelessWidget {
       child: AnimatedContainer(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : const Duration(milliseconds: 150),
+            : Motion.press,
         curve: Curves.easeOut,
         decoration: BoxDecoration(
           color: selected
-              ? scheme.primaryContainer
-              : scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? scheme.primary : scheme.outlineVariant,
-          ),
+              ? context.colors.selected
+              : listView
+              ? scheme.surfaceContainerLow
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(Corner.x12),
         ),
+        // Painted over the child so selecting a card never shifts its layout.
+        foregroundDecoration: selected
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(Corner.x12),
+                border: Border.all(color: context.colors.primaryText, width: 2),
+              )
+            : null,
         clipBehavior: Clip.antiAlias,
         child: listView
             ? Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(Space.x8),
                 child: Row(
                   children: [
                     SizedBox(width: 64, height: 80, child: preview),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: Space.x16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           titleWidget,
-                          const SizedBox(height: 4),
+                          const SizedBox(height: Space.x4),
                           metadata,
                         ],
                       ),
                     ),
                     if (selected)
-                      Icon(Icons.check_circle, color: scheme.primary),
+                      Icon(
+                        Icons.check_circle,
+                        color: context.colors.primaryText,
+                      ),
                     actions,
                   ],
                 ),
@@ -102,29 +124,66 @@ class LibraryMediaCard extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        preview,
-                        if (selected)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(Corner.x12),
+                          child: ColoredBox(
+                            color: context.colors.surface,
+                            child: preview,
+                          ),
+                        ),
+                        if (selected && showCheck)
+                          const Positioned(
+                            top: Space.x8,
+                            left: Space.x8,
+                            child: CoverCheck(selected: true),
+                          )
+                        else if (badge != null)
                           Positioned(
-                            top: 8,
-                            left: 8,
-                            child: Icon(
-                              Icons.check_circle,
-                              color: scheme.primary,
+                            top: Space.x8,
+                            left: Space.x8,
+                            child: CoverBadge(badge!),
+                          ),
+                        if (progress != null)
+                          Positioned(
+                            left: Space.x8,
+                            right: Space.x8,
+                            bottom: Space.x8,
+                            child: CoverProgress(progress!),
+                          ),
+                        if (onToggleFavorite != null)
+                          Positioned(
+                            top: 0,
+                            right: 0,
+                            child: IconButton(
+                              tooltip: isFavorite ? 'お気に入りを解除' : 'お気に入りに追加',
+                              onPressed: onToggleFavorite,
+                              icon: CoverStar(isFavorite: isFavorite),
                             ),
                           ),
                       ],
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                    child: titleWidget,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 12),
+                  SizedBox(
+                    height: CoverTile.textHeight(context),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: metadata),
-                        actions,
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.x4,
+                              vertical: Space.x8,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Flexible(child: titleWidget),
+                                metadata,
+                              ],
+                            ),
+                          ),
+                        ),
+                        ?menu,
                       ],
                     ),
                   ),

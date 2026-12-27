@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pdfx/pdfx.dart';
 
+import '../../app/design_tokens.dart';
 import '../../services/pdf_document_cache.dart';
 import '../../services/pdf_range_bookmark_store.dart';
+import '../../widgets/cover_parts.dart';
+import '../../widgets/design_parts.dart';
 
 const pdfRangeBookmarksLabel = '範囲ブックマーク';
 const addPdfRangeBookmarkLabel = '範囲をブックマーク';
@@ -92,15 +95,15 @@ Future<void> showPdfRangeBookmarkDialog(
                       ),
                   ] else ...[
                     Text('$first〜$lastページをコピーします'),
-                    TextFormField(
+                    LabeledField(label: '題名', child: TextFormField(
                       autofocus: true,
                       enabled: !saving,
-                      decoration: const InputDecoration(labelText: '題名'),
+                      decoration: const InputDecoration(label: FieldLabel('題名')),
                       initialValue: title,
                       onChanged: (value) => title = value,
                       validator: (value) =>
                           (value ?? '').trim().isEmpty ? '題名を入力してください' : null,
-                    ),
+                    )),
                   ],
                   if (saveFailed) const Text('保存に失敗しました'),
                 ],
@@ -272,7 +275,7 @@ Future<void> showBookmarkDetails(
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('元の作品を開けませんでした')));
+      ).showSnackBar(errorSnackBar('元の作品を開けませんでした'));
     }
   }
 }
@@ -499,33 +502,23 @@ class _PdfRangeBookmarkShelfState extends State<PdfRangeBookmarkShelf> {
           : const <PdfRangeBookmark>[];
       return Column(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  pdfRangeBookmarksLabel,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () async {
-                  await widget.onOpenList();
-                  if (mounted) setState(() => _items = widget.load());
-                },
-                icon: const Icon(Icons.arrow_forward, size: 18),
-                label: const Text('すべて表示'),
-              ),
-            ],
+          SectionTitle(
+            pdfRangeBookmarksLabel,
+            onShowAll: () async {
+              await widget.onOpenList();
+              if (mounted) setState(() => _items = widget.load());
+            },
           ),
           if (items.isNotEmpty)
             SizedBox(
               height: widget.height,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
                 itemCount: items.length,
                 itemBuilder: (context, index) =>
                     widget.itemBuilder(context, items[index]),
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                separatorBuilder: (_, _) => const SizedBox(width: Space.x16),
               ),
             ),
         ],
@@ -559,10 +552,10 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
     setState(() => _busy = true);
     try {
       if (!await widget.onOpenBookmark(context, bookmark) && mounted) {
-        _showMessage('元のPDFが見つかりません');
+        _showMessage('元のPDFが見つかりません', error: true);
       }
     } catch (_) {
-      if (mounted) _showMessage('PDFを開けませんでした');
+      if (mounted) _showMessage('PDFを開けませんでした', error: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -573,10 +566,12 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool error = false}) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(
+      error ? errorSnackBar(message) : SnackBar(content: Text(message)),
+    );
   }
 
   Future<void> _remove(PdfRangeBookmark bookmark) async {
@@ -592,6 +587,7 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
             child: const Text('キャンセル'),
           ),
           FilledButton(
+            style: dangerButtonStyle(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('削除'),
           ),
@@ -603,7 +599,7 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
       await widget.store.remove(bookmark);
       if (mounted) setState(() => _bookmarks = widget.store.list());
     } catch (_) {
-      if (mounted) _showMessage('範囲ブックマークを削除できませんでした');
+      if (mounted) _showMessage('範囲ブックマークを削除できませんでした', error: true);
     }
   }
 
@@ -619,21 +615,24 @@ class _PdfRangeBookmarksPageState extends State<PdfRangeBookmarksPage> {
           }
           final bookmarks = snapshot.data;
           if (bookmarks == null) {
-            return const Center(child: CircularProgressIndicator());
+            return SingleChildScrollView(
+            padding: EdgeInsets.all(context.pageMargin),
+            child: const SkeletonList(label: 'ブックマークを読み込み中'),
+          );
           }
           if (bookmarks.isEmpty) {
             return const Center(child: Text('範囲ブックマークはまだありません'));
           }
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(Space.x12),
             itemCount: bookmarks.length,
             itemBuilder: (context, index) {
               final bookmark = bookmarks[index];
               return Card(
                 child: ListTile(
                   leading: SizedBox(
-                    width: 44,
-                    height: 54,
+                    width: 48,
+                    height: 64,
                     child: BookmarkCover(
                       key: ValueKey((bookmark.key, bookmark.hasCopy)),
                       load: () => widget.loadThumbnail(bookmark),
@@ -690,7 +689,7 @@ class _BookmarkImage extends StatelessWidget {
       if (image == null || image.isEmpty) {
         return Center(
           child: snapshot.connectionState == ConnectionState.waiting
-              ? const CircularProgressIndicator()
+              ? const Icon(Icons.image_outlined)
               : const Icon(Icons.picture_as_pdf_outlined),
         );
       }

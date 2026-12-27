@@ -113,7 +113,7 @@ extension _ReaderView on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('ページ情報の取得に失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('ページ情報の取得に失敗しました: $error'));
     }
   }
 
@@ -233,22 +233,22 @@ extension _ReaderView on _ImageDetailPageState {
   Widget _buildLoadError(String message, {required VoidCallback onRetry}) {
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.x24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.cloud_off_outlined,
-              color: Colors.white70,
-              size: 34,
+              color: context.colors.textSub,
+              size: IconSize.x24,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70),
+              style: TextStyle(color: context.colors.textSub),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
@@ -455,8 +455,8 @@ extension _ReaderView on _ImageDetailPageState {
         mainAxisSize: MainAxisSize.min,
         children: [
           const CircularProgressIndicator(),
-          const SizedBox(height: 12),
-          Text(message, style: const TextStyle(color: Colors.white70)),
+          const SizedBox(height: Space.x12),
+          Text(message, style: TextStyle(color: context.colors.textSub)),
         ],
       ),
     );
@@ -467,35 +467,35 @@ extension _ReaderView on _ImageDetailPageState {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(Space.x24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(
+              Icon(
                 Icons.task_alt_outlined,
-                color: Colors.amber,
-                size: 48,
+                color: context.colors.rating,
+                size: IconSize.x24,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text(
                 '読了',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: Colors.white,
+                  color: context.colors.text,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: Space.x8),
               Text(
                 '$_totalPages ページを読み終えました。',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70),
+                style: TextStyle(color: context.colors.textSub),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: Space.x24),
               _buildRatingSection(),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               _buildRelatedItemsSection(),
-              const SizedBox(height: 20),
+              const SizedBox(height: Space.x24),
               OutlinedButton.icon(
                 onPressed: _prev,
                 icon: const Icon(Icons.arrow_back),
@@ -533,18 +533,18 @@ extension _ReaderView on _ImageDetailPageState {
           );
         }
         return Material(
-          color: const Color(0xFFFAF8F2),
+          color: Paper.bg,
           child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            padding: const EdgeInsets.symmetric(horizontal: Space.x24, vertical: Space.x24),
             itemCount: doc.chapters.length + 1,
             itemBuilder: (context, index) {
               if (index == 0) {
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 24),
+                  padding: const EdgeInsets.only(bottom: Space.x24),
                   child: Text(
                     doc.title,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: const Color(0xFF211D18),
+                      color: Paper.text,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -552,24 +552,24 @@ extension _ReaderView on _ImageDetailPageState {
               }
               final chapter = doc.chapters[index - 1];
               return Padding(
-                padding: const EdgeInsets.only(bottom: 28),
+                padding: const EdgeInsets.only(bottom: Space.x24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       chapter.title,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: const Color(0xFF332C24),
+                        color: Paper.text,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: Space.x12),
                     Text(
                       chapter.body,
                       style: const TextStyle(
-                        color: Color(0xFF211D18),
-                        fontSize: 17,
-                        height: 1.65,
+                        color: Paper.text,
+                        fontSize: TypeSize.x16,
+                        height: 28 / TypeSize.x16,
                       ),
                     ),
                   ],
@@ -671,12 +671,12 @@ extension _ReaderView on _ImageDetailPageState {
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: Space.x12),
       itemCount: verticalItems.length,
       itemBuilder: (context, index) {
         final entry = verticalItems[index];
         return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.only(bottom: Space.x16),
           child: FutureBuilder<Uint8List>(
             future: _loadImageBytes(entry),
             builder: (context, snap) {
@@ -768,7 +768,7 @@ extension _ReaderView on _ImageDetailPageState {
 
         final widgetToShow = _isPdf && !_fullscreen
             ? DecoratedBox(
-                decoration: const BoxDecoration(color: Colors.white),
+                decoration: const BoxDecoration(color: Paper.page),
                 child: img,
               )
             : img;
@@ -784,7 +784,7 @@ extension _ReaderView on _ImageDetailPageState {
     );
   }
 
-  Widget _topReaderControls() {
+  Widget _buildReaderControls() {
     final canPrev = _isPdf
         ? (_atPdfCompletionPage || _page > _firstPdfPage)
         : (_index > 0);
@@ -794,119 +794,82 @@ extension _ReaderView on _ImageDetailPageState {
                   _page + (_twoPage ? 2 : 1) <= _lastPdfPage)
         : (_index < _items.length - 1);
 
-    final pageText = _isPdf && _atPdfCompletionPage
-        ? '読了'
-        : _isPdf
-        ? '$_page/$_totalPages'
-        : '${_index + 1}/${_items.length}';
-    final rightToLeft = _readingDirection == _ReadingDirection.rightToLeft;
+    final rightToLeft =
+        _isPdf && _readingDirection == _ReadingDirection.rightToLeft;
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: _isPdf ? (rightToLeft ? '次' : '前') : '前',
-          onPressed: _isPdf
-              ? (rightToLeft
-                    ? (canNext ? _next : null)
-                    : (canPrev ? _prev : null))
-              : (canPrev ? _prev : null),
-          icon: const Icon(Icons.chevron_left),
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-        ),
-        IconButton(
-          tooltip: _isPdf ? (rightToLeft ? '前' : '次') : '次',
-          onPressed: _isPdf
-              ? (rightToLeft
-                    ? (canPrev ? _prev : null)
-                    : (canNext ? _next : null))
-              : (canNext ? _next : null),
-          icon: const Icon(Icons.chevron_right),
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          margin: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: _ImageDetailPageState._uiChip,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            pageText,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
-          ),
-        ),
-
-        // PDF two-page spread toggle.
-        if (_isPdf)
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              backgroundColor: _ImageDetailPageState._uiChip,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              visualDensity: VisualDensity.compact,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
+    return ReaderControls(
+      page: _isPdf ? _page : _index + 1,
+      firstPage: _isPdf ? _firstPdfPage : 1,
+      lastPage: _isPdf ? _lastPdfPage : _items.length,
+      onPage: _isPdf ? _setCurrentPdfPage : (page) => _goToItem(page - 1),
+      labelOf: (page) => _isPdf ? '$pageページ' : '$page件目',
+      rightToLeft: rightToLeft,
+      onPrevious: canPrev ? _prev : null,
+      onNext: canNext ? _next : null,
+      pageSelector: !_isPdf || _atPdfCompletionPage
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.x12),
+              child: Text(
+                _isPdf ? '読了' : '${_index + 1} / ${_items.length}',
+                style: context.text.bodyMedium,
               ),
+            )
+          : _PdfPageSelector(
+              page: _page,
+              firstPage: _firstPdfPage,
+              lastPage: _lastPdfPage,
+              totalPages: _totalPages,
+              onChanged: _firstPdfPage == _lastPdfPage
+                  ? null
+                  : (value) {
+                      if (value == null || value == _page) return;
+                      _setCurrentPdfPage(value);
+                    },
             ),
-            icon: const Icon(Icons.swap_horiz, size: 18),
-            label: Text(
-              _twoPage ? '見開き ON' : '見開き OFF',
-              style: const TextStyle(fontSize: 12),
-            ),
-            onPressed: () async {
-              await _setTwoPageMode(!_twoPage);
-            },
-          ),
-
+      actions: [
         if (_isPdf) ...[
-          const SizedBox(width: 6),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              backgroundColor: _ImageDetailPageState._uiChip,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              visualDensity: VisualDensity.compact,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            icon: const Icon(Icons.menu_book_outlined, size: 18),
-            label: Text(
-              rightToLeft ? '右開き' : '左開き',
-              style: const TextStyle(fontSize: 12),
-            ),
+          ReaderAction(
+            icon: Icons.menu_book_outlined,
+            label: '見開き',
+            tooltip: _twoPage ? '見開き ON' : '見開き OFF',
+            selected: _twoPage,
+            onPressed: () => unawaited(_setTwoPageMode(!_twoPage)),
+          ),
+          ReaderAction(
+            icon: Icons.swap_horiz,
+            label: rightToLeft ? '右開き' : '左開き',
+            tooltip: rightToLeft ? '右開き（左開きに切り替え）' : '左開き（右開きに切り替え）',
             onPressed: () => _setReadingDirection(
               rightToLeft
                   ? _ReadingDirection.leftToRight
                   : _ReadingDirection.rightToLeft,
             ),
           ),
-        ],
-
-        const SizedBox(width: 6),
-
-        // Page selector.
-        if (_isPdf)
-          _PdfPageSelector(
-            page: _page,
-            firstPage: _firstPdfPage,
-            lastPage: _lastPdfPage,
-            onChanged: _firstPdfPage == _lastPdfPage
-                ? null
-                : (value) {
-                    if (value == null || value == _page) {
-                      return;
-                    }
-                    _setCurrentPdfPage(value);
-                  },
+          ReaderAction(
+            icon: _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+            label: 'しおり',
+            tooltip: _isBookmarked ? 'しおりを外す' : 'しおりを挟む',
+            selected: _isBookmarked,
+            onPressed: _toggleBookmark,
           ),
+        ],
+        ReaderAction(
+          icon: Icons.fullscreen,
+          label: '全画面',
+          tooltip: 'フルスクリーン',
+          onPressed: _toggleFullscreen,
+        ),
       ],
     );
+  }
+
+  void _goToItem(int index) {
+    setState(() {
+      _index = index;
+      _page = 1;
+    });
+    _pendingInitialPdfPage = 1;
+    _reloadForCurrent();
   }
 
   Widget _buildPdfThumbGrid(MediaItem item) {
@@ -915,9 +878,9 @@ extension _ReaderView on _ImageDetailPageState {
 
     return SliverGrid(
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
+        maxCrossAxisExtent: 160,
+        mainAxisSpacing: Space.x12,
+        crossAxisSpacing: Space.x12,
         childAspectRatio: 0.75,
       ),
       delegate: SliverChildBuilderDelegate((context, i) {
@@ -925,17 +888,17 @@ extension _ReaderView on _ImageDetailPageState {
 
         return ControllerFocusable(
           debugLabel: 'detail-thumb-$page',
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(Corner.x8),
           onPressed: () {
             _setCurrentPdfPage(page);
             _tab.animateTo(0);
           },
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: _ImageDetailPageState._uiChip,
-              borderRadius: BorderRadius.circular(10),
+              color: context.colors.raised,
+              borderRadius: BorderRadius.circular(Corner.x8),
               border: Border.all(
-                color: page == _page ? Colors.white : Colors.transparent,
+                color: page == _page ? context.colors.text : Colors.transparent,
                 width: 2,
               ),
             ),
@@ -943,18 +906,22 @@ extension _ReaderView on _ImageDetailPageState {
               children: [
                 Positioned.fill(
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(Corner.x8),
                     child: FutureBuilder<Uint8List>(
                       future: _loadThumbBytes(item, page),
                       builder: (context, snap) {
-                        if (snap.hasError) {
-                          return _buildLoadError(
-                            'ページ $page のサムネイル取得に失敗しました。',
-                            onRetry: () {
-                              setState(() {
-                                _readerController.removeThumbPage(page);
-                              });
-                            },
+                        if (snap.hasError || (snap.data?.isEmpty ?? false)) {
+                          // The tile is too narrow for text and a button.
+                          return Center(
+                            child: IconButton(
+                              tooltip: 'ページ $page を読み込み直す',
+                              onPressed: () {
+                                setState(() {
+                                  _readerController.removeThumbPage(page);
+                                });
+                              },
+                              icon: const Icon(Icons.refresh),
+                            ),
                           );
                         }
                         if (!snap.hasData) {
@@ -963,16 +930,6 @@ extension _ReaderView on _ImageDetailPageState {
                           );
                         }
                         final bytes = snap.data!;
-                        if (bytes.isEmpty) {
-                          return _buildLoadError(
-                            'ページ $page のサムネイル取得に失敗しました。',
-                            onRetry: () {
-                              setState(() {
-                                _readerController.removeThumbPage(page);
-                              });
-                            },
-                          );
-                        }
                         return Image.memory(
                           bytes,
                           fit: BoxFit.cover,
@@ -985,20 +942,15 @@ extension _ReaderView on _ImageDetailPageState {
                 ),
                 if (widget.repo.capabilities.canEditPdfPages)
                   Positioned(
-                    top: 6,
-                    right: 6,
+                    top: Space.x8,
+                    right: Space.x8,
                     child: Material(
-                      color: Colors.black.withValues(alpha: 0.62),
-                      borderRadius: BorderRadius.circular(999),
+                      color: Scrim.bg,
+                      borderRadius: BorderRadius.circular(Corner.full),
                       child: IconButton(
                         tooltip: '$page ページ目を削除',
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 36,
-                        ),
-                        iconSize: 18,
-                        color: Colors.white,
+                        iconSize: IconSize.x20,
+                        color: context.colors.text,
                         icon: const Icon(Icons.delete_outline),
                         onPressed: _totalPages <= 1
                             ? null
@@ -1035,12 +987,14 @@ class _PdfPageSelector extends StatefulWidget {
   final int page;
   final int firstPage;
   final int lastPage;
+  final int totalPages;
   final ValueChanged<int?>? onChanged;
 
   const _PdfPageSelector({
     required this.page,
     required this.firstPage,
     required this.lastPage,
+    required this.totalPages,
     required this.onChanged,
   });
 
@@ -1049,12 +1003,12 @@ class _PdfPageSelector extends StatefulWidget {
 }
 
 class _PdfPageSelectorState extends State<_PdfPageSelector> {
-  (int, int)? _cachedRange;
+  (int, int, int)? _cachedRange;
   List<Widget> _selectedItems = const <Widget>[];
   List<DropdownMenuItem<int>> _items = const <DropdownMenuItem<int>>[];
 
   void _rebuildItemsIfNeeded() {
-    final range = (widget.firstPage, widget.lastPage);
+    final range = (widget.firstPage, widget.lastPage, widget.totalPages);
     if (_cachedRange == range) {
       return;
     }
@@ -1065,8 +1019,8 @@ class _PdfPageSelectorState extends State<_PdfPageSelector> {
       return Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          'ページ $page',
-          style: const TextStyle(color: Colors.white, fontSize: 12),
+          '$page / ${widget.totalPages}',
+          style: context.text.bodyMedium,
         ),
       );
     }, growable: false);
@@ -1080,20 +1034,20 @@ class _PdfPageSelectorState extends State<_PdfPageSelector> {
   Widget build(BuildContext context) {
     _rebuildItemsIfNeeded();
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      height: minTarget,
+      padding: const EdgeInsets.symmetric(horizontal: Space.x12),
       decoration: BoxDecoration(
-        color: _ImageDetailPageState._uiChip,
-        borderRadius: BorderRadius.circular(999),
+        color: context.colors.raised,
+        borderRadius: BorderRadius.circular(Corner.x8),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
           value: widget.page.clamp(widget.firstPage, widget.lastPage),
-          isDense: true,
           menuMaxHeight: 360,
-          dropdownColor: _ImageDetailPageState._uiBar,
-          borderRadius: BorderRadius.circular(14),
-          iconEnabledColor: Colors.white,
-          style: const TextStyle(color: Colors.white, fontSize: 12),
+          dropdownColor: context.colors.raised,
+          borderRadius: BorderRadius.circular(Corner.x12),
+          iconEnabledColor: context.colors.text,
+          style: context.text.bodyMedium,
           selectedItemBuilder: (context) => _selectedItems,
           items: _items,
           onChanged: widget.onChanged,

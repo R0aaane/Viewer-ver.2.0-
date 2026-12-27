@@ -1,6 +1,7 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../database/tag_service.dart';
 import '../models/metadata_settings.dart';
 import '../services/app_update_publish_service.dart';
@@ -9,6 +10,7 @@ import '../services/auth_token_store.dart';
 import '../services/controller_navigation_service.dart';
 import '../services/host_api_server_service.dart';
 import '../services/url_import_project_cookie_store_service.dart';
+import '../widgets/design_parts.dart';
 
 class MetadataSettingsDialog extends StatefulWidget {
   final TagService tagService;
@@ -171,7 +173,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
       await _loadProjectCookies();
       _showSnackBar('${profile.label} の Cookie を登録しました');
     } catch (error) {
-      _showSnackBar('${profile.label} の Cookie 登録に失敗しました: $error');
+      _showSnackBar('${profile.label} の Cookie 登録に失敗しました: $error', error: true);
     }
   }
 
@@ -181,15 +183,17 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
       await _loadProjectCookies();
       _showSnackBar('${profile.label} の Cookie を削除しました');
     } catch (error) {
-      _showSnackBar('${profile.label} の Cookie 削除に失敗しました: $error');
+      _showSnackBar('${profile.label} の Cookie 削除に失敗しました: $error', error: true);
     }
   }
 
-  void _showSnackBar(String message) {
+  void _showSnackBar(String message, {bool error = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(
+      error ? errorSnackBar(message) : SnackBar(content: Text(message)),
+    );
   }
 
   Future<void> _exportDatabaseBackup() async {
@@ -199,7 +203,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
       if (!mounted || result == null) return;
       _showSnackBar('DB backup saved: ${result.savedPath}');
     } catch (error) {
-      _showSnackBar('DB backup failed: $error');
+      _showSnackBar('DB backup failed: $error', error: true);
     } finally {
       if (mounted) {
         setState(() => _backingUpDatabase = false);
@@ -209,24 +213,24 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
 
   Widget _buildDatabaseBackupSection(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Database backup',
+            'データベースのバックアップ',
             style: Theme.of(context).textTheme.titleSmall,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Text(
-            'Exports a consistent SQLite backup of local metadata.',
+            'この端末のタグや読書状態を、SQLite のファイルに書き出します。',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
@@ -241,7 +245,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                     )
                   : const Icon(Icons.backup_outlined),
               label: Text(
-                _backingUpDatabase ? 'Backing up...' : 'Export DB backup',
+                _backingUpDatabase ? '書き出し中…' : 'バックアップを書き出す',
               ),
             ),
           ),
@@ -252,10 +256,10 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
 
   Widget _buildProjectCookieSection(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -264,24 +268,27 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
             'URL 取り込み用 Cookie',
             style: Theme.of(context).textTheme.titleSmall,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Text(
             '選択した Cookie をアプリが利用できる保存先に保持します。URL 取り込みでは Auto / Kemono / Coomer / 共通 から選択できます。',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           for (final profile in ProjectCookieProfile.values)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.only(bottom: Space.x8),
+              child: Wrap(
+                spacing: Space.x8,
+                runSpacing: Space.x8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 240),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(profile.label),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: Space.x4),
                         Text(
                           _projectCookieSummary(_projectCookieSlots[profile]),
                           maxLines: 2,
@@ -291,7 +298,6 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
                   OutlinedButton(
                     onPressed: _saving
                         ? null
@@ -302,7 +308,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                           : '登録',
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x8),
                   IconButton(
                     tooltip: '削除',
                     onPressed:
@@ -398,7 +404,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
         _syncMigrationSelection();
       });
     } catch (error) {
-      _showSnackBar('Library フォルダの選択に失敗しました: $error');
+      _showSnackBar('Library フォルダの選択に失敗しました: $error', error: true);
     }
   }
 
@@ -415,36 +421,36 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
         ? '未設定なら既定の Library フォルダを使います。ホストモードでは共有先にも使われます。'
         : trimmed;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Library フォルダ', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          TextField(
+          const SizedBox(height: Space.x8),
+          LabeledField(label: '保存先フォルダ', child: TextField(
             controller: _hostLibraryPathController,
             enabled: !_saving,
             decoration: const InputDecoration(
-              labelText: '保存先フォルダ',
+              label: FieldLabel('保存先フォルダ'),
               hintText: '未設定なら既定の Library フォルダを使用',
             ),
             onChanged: (_) => setState(_syncMigrationSelection),
-          ),
-          const SizedBox(height: 8),
+          )),
+          const SizedBox(height: Space.x8),
           Text(
             summary,
             style: Theme.of(context).textTheme.bodySmall,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: [
               OutlinedButton.icon(
                 onPressed: _saving ? null : _pickHostLibraryFolder,
@@ -472,10 +478,10 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
     final sourcePath = _effectiveLibraryPathForSettings(_initialSettings);
     final targetPath = _effectiveLibraryPathForSettings(draft);
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -491,12 +497,12 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
               '保存先の変更だけではファイルは移動しません。チェックを入れた場合のみ、ホスト PC 上の Library を移行します。移行先は空フォルダ、または未作成パスに限定されます。',
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Text(
             '移行元: $sourcePath',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: Space.x4),
           Text(
             '移行先: $targetPath',
             style: Theme.of(context).textTheme.bodySmall,
@@ -520,11 +526,11 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('現在の Library を新しい保存先へ移動し、ホスト側のメタデータ参照先も更新します。'),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text('移行元: $sourcePath'),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               Text('移行先: $targetPath'),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               const Text('移行先は空フォルダ、または未作成パスのみ使用できます。'),
             ],
           ),
@@ -648,7 +654,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
       );
       _showSnackBar('アップデートを公開しました: ${result.version}');
     } catch (error) {
-      _showSnackBar('アップデート公開に失敗しました: $error');
+      _showSnackBar('アップデート公開に失敗しました: $error', error: true);
     } finally {
       if (mounted) {
         setState(() => _publishingUpdate = false);
@@ -708,11 +714,11 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
             ? await versionService.requestHostUpdate(draft, mismatch)
             : await versionService.openUpdate(mismatch);
         if (!handled) {
-          _showSnackBar('更新ファイルを開けませんでした');
+          _showSnackBar('更新ファイルを開けませんでした', error: true);
         }
       }
     } catch (error) {
-      _showSnackBar('更新確認に失敗しました: $error');
+      _showSnackBar('更新確認に失敗しました: $error', error: true);
     } finally {
       if (mounted) {
         setState(() => _checkingAppUpdate = false);
@@ -794,7 +800,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (error) {
-      _showSnackBar('設定の保存に失敗しました: $error');
+      _showSnackBar('設定の保存に失敗しました: $error', error: true);
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -805,11 +811,11 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
   Color _statusColor(BuildContext context) {
     switch (_status.state) {
       case MetadataConnectionState.connected:
-        return Colors.green.shade400;
+        return context.colors.success;
       case MetadataConnectionState.disconnected:
         return Theme.of(context).colorScheme.error;
       case MetadataConnectionState.localMode:
-        return Theme.of(context).colorScheme.primary;
+        return Theme.of(context).colorScheme.secondary;
       case MetadataConnectionState.checking:
       case MetadataConnectionState.unknown:
         return Theme.of(context).colorScheme.outline;
@@ -942,16 +948,17 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
 
   Widget _buildConnectionStatusCard(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
         border: Border.all(color: _statusColor(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('接続状態', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 6),
+          const SizedBox(height: Space.x8),
           Text(
             _safeMessage(
               _status.message,
@@ -959,7 +966,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
             ),
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Text(
             '状態: ${_connectionStateLabel(_status.state)}',
             style: Theme.of(context).textTheme.bodySmall,
@@ -981,37 +988,37 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
         ? draft.hostLoopbackApiBaseUrl
         : draft.remoteApiBaseUrl.trim();
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).dividerColor),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('開発ビルド公開', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          TextField(
+          const SizedBox(height: Space.x8),
+          LabeledField(label: '公開バージョン', child: TextField(
             controller: _updateVersionController,
             enabled: !_saving && !_publishingUpdate,
             decoration: const InputDecoration(
-              labelText: '公開バージョン',
+              label: FieldLabel('公開バージョン'),
               hintText: '例: 1.0.2+3',
             ),
-          ),
-          const SizedBox(height: 8),
+          )),
+          const SizedBox(height: Space.x8),
           Text(
             target.isEmpty ? '公開先: 未設定' : '公開先: $target',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           Align(
             alignment: Alignment.centerLeft,
             child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: Space.x8,
+              runSpacing: Space.x8,
               children: [
-                FilledButton.tonalIcon(
+                OutlinedButton.icon(
                   onPressed: (_saving || _publishingUpdate)
                       ? null
                       : _publishAppUpdate,
@@ -1057,10 +1064,10 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
         );
 
         return Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(Space.x12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Theme.of(context).colorScheme.outline),
+            color: context.colors.surface,
+            borderRadius: BorderRadius.circular(Corner.x12),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1069,33 +1076,33 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                 'ホストサーバー: ${_hostStateLabel(hostStatus.state)}',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               Text(hostMessage),
               if (hostStatus.pid != null) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Text('PID: ${hostStatus.pid}'),
               ],
               if (hostStatus.endpoints.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 const Text('接続先 URL'),
-                const SizedBox(height: 6),
+                const SizedBox(height: Space.x8),
                 for (final endpoint in hostStatus.endpoints)
                   SelectableText('${endpoint.label}: ${endpoint.url}'),
               ],
               if (hostStatus.tailscaleIpv4s.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 Text('Tailscale IP: ${hostStatus.tailscaleIpv4s.join(', ')}'),
               ],
               if (hostStatus.localIpv4s.isNotEmpty) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Text('Local IPv4: ${hostStatus.localIpv4s.join(', ')}'),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: [
-                  FilledButton.icon(
+                  OutlinedButton.icon(
                     onPressed: (_saving || _hostWorking || isRunning)
                         ? null
                         : _startHostServer,
@@ -1124,17 +1131,17 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                 ],
               ),
               if (hostStatus.logLines.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x12),
                 const Text('最近のログ'),
-                const SizedBox(height: 6),
+                const SizedBox(height: Space.x8),
                 Container(
                   constraints: const BoxConstraints(maxHeight: 140),
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(Space.x8),
                   decoration: BoxDecoration(
                     color: Theme.of(
                       context,
                     ).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(Corner.x8),
                   ),
                   child: SingleChildScrollView(
                     child: SelectableText(
@@ -1162,15 +1169,17 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
     return AlertDialog(
       title: const Text('動作モード設定'),
       content: SizedBox(
-        width: 640,
+        width: Pane.dialog,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButtonFormField<AppMode>(
+              LabeledField(label: '動作モード', child: DropdownButtonFormField<AppMode>(
+                isExpanded: true,
+                style: context.text.bodyLarge,
                 initialValue: _mode,
-                decoration: const InputDecoration(labelText: '動作モード'),
+                decoration: const InputDecoration(label: FieldLabel('動作モード')),
                 items: AppMode.values
                     .map(
                       (mode) => DropdownMenuItem<AppMode>(
@@ -1194,40 +1203,40 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                           _syncMigrationSelection();
                         });
                       },
-              ),
-              const SizedBox(height: 12),
+              )),
+              const SizedBox(height: Space.x24),
               Text(
                 _appModeDescription(_mode),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.x24),
               if (isClient) ...[
-                TextField(
+                LabeledField(label: '接続先 API URL', child: TextField(
                   controller: _clientUrlController,
                   enabled: !_saving,
                   decoration: const InputDecoration(
-                    labelText: '接続先 API URL',
+                    label: FieldLabel('接続先 API URL'),
                     hintText: '例: http://100.x.y.z:8090',
                   ),
-                ),
-                const SizedBox(height: 8),
+                )),
+                const SizedBox(height: Space.x8),
                 Text(
                   'Android では 127.0.0.1 / localhost は使えません。Tailscale IP または MagicDNS 名を指定してください。',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x24),
               ],
               if (isHost) ...[
-                TextField(
+                LabeledField(label: 'ホストポート', child: TextField(
                   controller: _hostPortController,
                   enabled: !_saving,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'ホストポート',
+                    label: FieldLabel('ホストポート'),
                     hintText: '例: 8090',
                   ),
-                ),
-                const SizedBox(height: 12),
+                )),
+                const SizedBox(height: Space.x24),
                 SwitchListTile.adaptive(
                   value: _autoStartHostServer,
                   onChanged: _saving
@@ -1236,22 +1245,22 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                   title: const Text('ホストモードで自動起動'),
                   contentPadding: EdgeInsets.zero,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x24),
               ],
               if (usesLocalLibrary) ...[
                 _buildLibraryFolderSection(context),
                 if (showLibraryMigration) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: Space.x24),
                   _buildLibraryMigrationSection(context, draft),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x24),
               ],
-              TextField(
+              LabeledField(label: '認証トークン', child: TextField(
                 controller: _authTokenController,
                 enabled: !_saving,
                 obscureText: true,
                 decoration: InputDecoration(
-                  labelText: '認証トークン',
+                  label: FieldLabel('認証トークン'),
                   hintText: draft.isHostMode
                       ? 'ホスト用トークンを生成・保存してください'
                       : '端末用トークンを入力してください',
@@ -1268,23 +1277,23 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                         )
                       : null,
                 ),
-              ),
-              const SizedBox(height: 12),
+              )),
+              const SizedBox(height: Space.x24),
               _buildDatabaseBackupSection(context),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x24),
               _buildProjectCookieSection(context),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x24),
               if (!draft.isStandaloneMode) ...[
                 _buildDeveloperUpdateSection(context, draft),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x24),
               ],
               _buildConnectionStatusCard(context),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x24),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: [
-                  FilledButton.tonalIcon(
+                  OutlinedButton.icon(
                     onPressed: _checking || _saving ? null : _checkConnection,
                     icon: _checking
                         ? const SizedBox(
@@ -1312,7 +1321,7 @@ class _MetadataSettingsDialogState extends State<MetadataSettingsDialog> {
                 ],
               ),
               if (isHost) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: Space.x24),
                 _buildHostStatusCard(context),
               ],
             ],

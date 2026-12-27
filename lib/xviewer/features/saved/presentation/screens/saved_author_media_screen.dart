@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../core/constants/app_routes.dart';
 import '../../../../domain/models/saved_media_record.dart';
 import '../../../../services/service_providers.dart';
@@ -12,6 +13,7 @@ import '../providers/saved_media_controller.dart';
 import '../widgets/creator_lookup_refresh.dart';
 import '../widgets/creator_search_sheet.dart';
 import '../widgets/saved_media_card.dart';
+import '../../../../../widgets/design_parts.dart';
 
 class SavedAuthorMediaScreen extends ConsumerWidget {
   const SavedAuthorMediaScreen({
@@ -23,8 +25,7 @@ class SavedAuthorMediaScreen extends ConsumerWidget {
 
   static const int _maxColumnCount = 5;
   static const double _minTileWidth = 120;
-  static const double _gridSpacing = 8;
-  static const double _gridHorizontalPadding = 32;
+  static const double _gridSpacing = Space.x16;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -79,11 +80,11 @@ class SavedAuthorMediaScreen extends ConsumerWidget {
               final width = constraints.maxWidth.isFinite
                   ? constraints.maxWidth
                   : MediaQuery.sizeOf(context).width;
-              final columns = _computeColumnCount(width);
+              final columns = _computeColumnCount(context, width);
               final compactMode = columns >= 4;
 
               return GridView.builder(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(context.pageMargin),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: columns,
                   crossAxisSpacing: _gridSpacing,
@@ -130,12 +131,16 @@ class SavedAuthorMediaScreen extends ConsumerWidget {
     );
   }
 
-  int _computeColumnCount(double width) {
-    final availableWidth = (width - _gridHorizontalPadding).clamp(
-      _minTileWidth,
+  int _computeColumnCount(BuildContext context, double width) {
+    // Larger text needs wider tiles, so fewer fit in a row.
+    final minTileWidth = MediaQuery.textScalerOf(
+      context,
+    ).scale(_minTileWidth);
+    final availableWidth = (width - context.pageMargin * 2).clamp(
+      minTileWidth,
       double.infinity,
     );
-    return ((availableWidth + _gridSpacing) / (_minTileWidth + _gridSpacing))
+    return ((availableWidth + _gridSpacing) / (minTileWidth + _gridSpacing))
         .floor()
         .clamp(1, _maxColumnCount);
   }
@@ -169,7 +174,7 @@ class SavedAuthorMediaScreen extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
       }
     }
   }

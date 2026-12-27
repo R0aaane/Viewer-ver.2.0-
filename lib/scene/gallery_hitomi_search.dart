@@ -78,7 +78,7 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x12, context.pageMargin, Space.x8),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final field = _buildHitomiSearchField();
@@ -88,24 +88,31 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
                 icon: const Icon(Icons.search),
                 label: const Text('検索'),
               );
-              if (constraints.maxWidth < 620) {
+              if (constraints.maxWidth < Breakpoint.medium) {
                 return Column(
                   children: [
                     field,
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [ordering, search],
+                    const SizedBox(height: Space.x8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.end,
+                        spacing: Space.x12,
+                        runSpacing: Space.x12,
+                        children: [ordering, search],
+                      ),
                     ),
                   ],
                 );
               }
               return Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(child: field),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x8),
                   ordering,
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x8),
                   search,
                 ],
               );
@@ -113,21 +120,39 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
           ),
         ),
         if (_hitomiSearching) const LinearProgressIndicator(),
+        Expanded(child: _buildHitomiSearchResults()),
         if (_hitomiSelectedGalleryIds.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: _currentFolderRaw == null
-                    ? null
-                    : _importSelectedHitomiResults,
-                icon: const Icon(Icons.download_outlined),
-                label: Text('${_hitomiSelectedGalleryIds.length}件を一括取り込み'),
+          Material(
+            color: context.colors.surface,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: context.pageMargin,
+                vertical: Space.x12,
+              ),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _hitomiSelectedGalleryIds = <int>{};
+                      _hitomiSelectedResultsByGalleryId =
+                          <int, HitomiSearchResult>{};
+                    }),
+                    child: const Text('選択解除'),
+                  ),
+                  const SizedBox(width: Space.x8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _currentFolderRaw == null
+                          ? null
+                          : _importSelectedHitomiResults,
+                      icon: const Icon(Icons.download_outlined),
+                      label: Text('${_hitomiSelectedGalleryIds.length}件を一括取り込み'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-        Expanded(child: _buildHitomiSearchResults()),
       ],
     );
   }
@@ -136,7 +161,8 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: _hitomiSearchCtrl,
       builder: (context, value, child) {
-        return DropdownButton<String>(
+        return SelectBox(label: '並び順', child: DropdownButton<String>(
+          style: context.text.bodyLarge,
           value: _selectedHitomiOrderingQuery(),
           items: const <DropdownMenuItem<String>>[
             DropdownMenuItem<String>(
@@ -172,7 +198,7 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
             if (query == null) return;
             _setHitomiOrderingQuery(query);
           },
-        );
+        ));
       },
     );
   }
@@ -211,7 +237,7 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
       );
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: context.pageMargin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -228,14 +254,20 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           Expanded(
-            child: ListView.separated(
-              key: ValueKey<int>(_hitomiSearchPageIndex),
-              cacheExtent: 0,
-              padding: const EdgeInsets.only(bottom: 16),
-              itemCount: _hitomiSearchResults.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (_, index) =>
-                  _buildHitomiResultCard(_hitomiSearchResults[index]),
+            child: LayoutBuilder(
+              builder: (context, constraints) => GridView.builder(
+                key: ValueKey<int>(_hitomiSearchPageIndex),
+                cacheExtent: 0,
+                padding: const EdgeInsets.only(bottom: Space.x16),
+                gridDelegate: CoverTile.gridDelegate(
+                  context,
+                  constraints.maxWidth,
+                  footer: minTarget,
+                ),
+                itemCount: _hitomiSearchResults.length,
+                itemBuilder: (_, index) =>
+                    _buildHitomiResultCard(_hitomiSearchResults[index]),
+              ),
             ),
           ),
         ],
@@ -249,12 +281,12 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
   }) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.x24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 40),
-            const SizedBox(height: 12),
+            Icon(icon, size: IconSize.x24),
+            const SizedBox(height: Space.x12),
             Text(message, textAlign: TextAlign.center),
           ],
         ),
@@ -263,104 +295,44 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
   }
 
   Widget _buildHitomiResultCard(HitomiSearchResult result) {
-    final theme = Theme.of(context);
     final imported = _isHitomiResultImported(result);
     final selected = _hitomiSelectedGalleryIds.contains(result.galleryId);
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _openHitomiResult(result),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final compact = constraints.maxWidth < 560;
-            final stackDetails = constraints.maxWidth < 300;
-            final thumbnail = SizedBox(
-              width: compact ? 88 : 144,
-              height: compact ? 124 : 204,
-              child: _buildHitomiThumbnail(result),
-            );
-            final details = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  result.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _hitomiResultSubtitle(result),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _buildHitomiResultTags(result),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    IconButton(
-                      tooltip: selected ? '選択解除' : '選択',
-                      onPressed: imported
-                          ? null
-                          : () => _toggleHitomiResultSelection(result),
-                      icon: Icon(
-                        selected
-                            ? Icons.check_circle
-                            : Icons.check_circle_outline,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '開く',
-                      onPressed: () => _openHitomiResult(result),
-                      icon: const Icon(Icons.open_in_new),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _currentFolderRaw == null || imported
-                          ? null
-                          : () => _importHitomiResult(result),
-                      icon: Icon(
-                        imported ? Icons.check_circle : Icons.download_outlined,
-                        size: 18,
-                      ),
-                      label: Text(imported ? '取り込み済み' : '取り込み'),
-                    ),
-                  ],
-                ),
-              ],
-            );
-            return Padding(
-              padding: const EdgeInsets.all(12),
-              child: stackDetails
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        thumbnail,
-                        const SizedBox(height: 10),
-                        details,
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        thumbnail,
-                        const SizedBox(width: 12),
-                        Expanded(child: details),
-                      ],
-                    ),
-            );
-          },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: CoverTile(
+            cover: _buildHitomiThumbnail(result),
+            title: result.title,
+            subtitle: _hitomiResultSubtitle(result),
+            checked: imported ? null : selected,
+            semanticLabel: imported ? null : '選択',
+            onTap: imported ? null : () => _toggleHitomiResultSelection(result),
+          ),
         ),
-      ),
+        SizedBox(
+          height: minTarget,
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+                  ),
+                  onPressed: _currentFolderRaw == null || imported
+                      ? null
+                      : () => _importHitomiResult(result),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(imported ? '取り込み済み' : '取り込み'),
+                  ),
+                ),
+              ),
+              _buildHitomiResultMenu(result),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -376,34 +348,36 @@ extension _GalleryGridHitomiSearch on _GalleryGridPageState {
     return _HitomiHoverPreview(urlSets: previewUrlSets);
   }
 
-  Widget _buildHitomiResultTags(HitomiSearchResult result) {
-    final tags = <({String label, String query})>[
-      for (final value in result.artists.take(2))
-        (label: value, query: 'artist:${_hitomiTerm(value)}'),
-      for (final value in result.groups.take(2))
-        (label: value, query: 'group:${_hitomiTerm(value)}'),
-      for (final value in result.series.take(2))
-        (label: value, query: 'series:${_hitomiTerm(value)}'),
-      for (final value in result.tags)
-        (label: value, query: 'tag:${_hitomiTerm(value)}'),
+  /// The work's own page, and its tags as further search terms.
+  Widget _buildHitomiResultMenu(HitomiSearchResult result) {
+    final tags = <String>[
+      for (final value in result.artists.take(2)) 'artist:${_hitomiTerm(value)}',
+      for (final value in result.groups.take(2)) 'group:${_hitomiTerm(value)}',
+      for (final value in result.series.take(2)) 'series:${_hitomiTerm(value)}',
+      for (final value in result.characters.take(2))
+        'character:${_hitomiTerm(value)}',
+      for (final value in result.tags.take(8)) 'tag:${_hitomiTerm(value)}',
     ];
-    if (tags.isEmpty) {
-      return const Text('タグ情報はありません');
-    }
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final tag in tags.take(4))
-          ActionChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(tag.label, overflow: TextOverflow.ellipsis),
-            onPressed: () => _appendHitomiSearchTerm(tag.query),
+    return PopupMenuButton<VoidCallback>(
+      tooltip: '作品ページとタグ',
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (action) => action(),
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: () => unawaited(_openHitomiResult(result)),
+          child: const Text('作品ページを開く'),
+        ),
+        if (tags.isNotEmpty) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            enabled: false,
+            child: Text('検索条件に加える', style: context.text.bodySmall),
           ),
-        if (tags.length > 4)
-          Chip(
-            visualDensity: VisualDensity.compact,
-            label: Text('+${tags.length - 4}'),
+        ],
+        for (final tag in tags)
+          PopupMenuItem(
+            value: () => _appendHitomiSearchTerm(tag),
+            child: Text(tag),
           ),
       ],
     );
@@ -812,8 +786,8 @@ class _HitomiHoverPreviewState extends State<_HitomiHoverPreview> {
         .take(2)
         .toList(growable: false);
     if (pages.isEmpty) {
-      return const DecoratedBox(
-        decoration: BoxDecoration(color: Colors.black26),
+      return DecoratedBox(
+        decoration: BoxDecoration(color: context.colors.surface),
         child: Icon(Icons.image_not_supported_outlined),
       );
     }
@@ -835,12 +809,12 @@ class _HitomiHoverPreviewState extends State<_HitomiHoverPreview> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           return ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(Corner.x8),
             child: Stack(
               fit: StackFit.expand,
               children: [
                 AnimatedSlide(
-                  duration: const Duration(milliseconds: 220),
+                  duration: context.motion(Motion.open),
                   curve: Curves.easeOutCubic,
                   offset: Offset(_showSecondPage ? -1 : 0, 0),
                   child: OverflowBox(
@@ -869,24 +843,34 @@ class _HitomiHoverPreviewState extends State<_HitomiHoverPreview> {
                 ),
                 if (canPreviewSecondPage)
                   Positioned(
-                    right: 8,
-                    bottom: 8,
+                    right: Space.x8,
+                    bottom: Space.x8,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.66),
-                        borderRadius: BorderRadius.circular(999),
+                        color: Scrim.bg,
+                        borderRadius: BorderRadius.circular(Corner.full),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: Space.x8,
+                          vertical: Space.x4,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.swipe_left_rounded, size: 14),
-                            const SizedBox(width: 4),
-                            Text(_showSecondPage ? '2枚目' : '表紙'),
+                            const Icon(
+                              Icons.swipe_left_rounded,
+                              size: IconSize.x16,
+                              color: Scrim.text,
+                            ),
+                            const SizedBox(width: Space.x4),
+                            Text(
+                              _showSecondPage ? '2枚目' : '表紙',
+                              style: const TextStyle(
+                                color: Scrim.text,
+                                fontSize: TypeSize.x14,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -927,7 +911,7 @@ class _HitomiThumbnailImageState extends State<_HitomiThumbnailImage> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(Corner.x8),
       ),
       child: url == null
           ? const Icon(Icons.image_not_supported_outlined)

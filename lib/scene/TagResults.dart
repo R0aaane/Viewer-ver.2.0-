@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../database/tag_service.dart';
 import '../models/folder.dart';
 import '../models/mediaItem.dart';
@@ -8,6 +9,8 @@ import '../repository/mediaRepository.dart';
 import '../services/item_name_service.dart';
 import 'detailImage.dart';
 import 'widgets/scene_ui.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
 
 class TagResultsPage extends StatefulWidget {
   final TagService tagService;
@@ -83,11 +86,7 @@ class _TagResultsPageState extends State<TagResultsPage> {
   }
 
   Widget _coverThumb(MediaItem item) {
-    return AspectRatio(
-      aspectRatio: 3 / 4,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: FutureBuilder<ThumbPair>(
+    return FutureBuilder<ThumbPair>(
           future: widget.repo.readThumbPair(item, maxWidth: 240),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -101,7 +100,7 @@ class _TagResultsPageState extends State<TagResultsPage> {
               return Container(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 alignment: Alignment.center,
-                child: const CircularProgressIndicator(strokeWidth: 2),
+                child: const Icon(Icons.image_outlined),
               );
             }
             return Image.memory(
@@ -110,9 +109,7 @@ class _TagResultsPageState extends State<TagResultsPage> {
               gaplessPlayback: true,
             );
           },
-        ),
-      ),
-    );
+        );
   }
 
   Future<void> _openDetail(MediaItem item) async {
@@ -126,7 +123,7 @@ class _TagResultsPageState extends State<TagResultsPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('フォルダの読み込みに失敗しました: $error')),
+        errorSnackBar('フォルダの読み込みに失敗しました: $error'),
       );
       return;
     }
@@ -137,7 +134,7 @@ class _TagResultsPageState extends State<TagResultsPage> {
 
     if (index < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('対象アイテムがフォルダ内に見つかりませんでした')),
+        errorSnackBar('対象アイテムがフォルダ内に見つかりませんでした'),
       );
       return;
     }
@@ -182,12 +179,8 @@ class _TagResultsPageState extends State<TagResultsPage> {
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
                 ),
-                children: const [
-                  SizedBox(
-                    height: 320,
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                ],
+                padding: const EdgeInsets.all(Space.x16),
+                children: const [SkeletonGrid(label: '作品を読み込み中')],
               ),
             );
           }
@@ -243,72 +236,31 @@ class _TagResultsPageState extends State<TagResultsPage> {
 
           return RefreshIndicator(
             onRefresh: _refreshResults,
-            child: ListView.separated(
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
-              ),
-              padding: const EdgeInsets.all(16),
-              itemCount: sorted.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final item = sorted[index];
-                return Card(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => _openDetail(item),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 84,
-                            height: 112,
-                            child: _coverThumb(item),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  ItemNameService.formatMediaTitle(
-                                    item.displayName,
-                                    kind: item.kind,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleMedium,
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    Chip(
-                                      label: Text(
-                                        item.kind == MediaKind.pdf ? 'PDF' : '画像',
-                                      ),
-                                    ),
-                                    Chip(
-                                      label: Text(
-                                        _shortFolder(item.folderRaw),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.chevron_right),
-                        ],
-                      ),
+            child: LayoutBuilder(
+              builder: (context, constraints) => GridView.builder(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: EdgeInsets.all(context.pageMargin),
+                gridDelegate: CoverTile.gridDelegate(
+                  context,
+                  constraints.maxWidth - context.pageMargin * 2,
+                ),
+                itemCount: sorted.length,
+                itemBuilder: (context, index) {
+                  final item = sorted[index];
+                  return CoverTile(
+                    title: ItemNameService.formatMediaTitle(
+                      item.displayName,
+                      kind: item.kind,
                     ),
-                  ),
-                );
-              },
+                    subtitle:
+                        '${item.kind == MediaKind.pdf ? 'PDF' : '画像'} · ${_shortFolder(item.folderRaw)}',
+                    onTap: () => _openDetail(item),
+                    cover: _coverThumb(item),
+                  );
+                },
+              ),
             ),
           );
         },

@@ -32,16 +32,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ComfyUI 未接続'), findsOneWidget);
 
-    final generate = find.widgetWithIcon(IconButton, Icons.auto_awesome);
+    final generate = find.widgetWithText(FilledButton, '画像を生成');
     await tester.tap(generate);
     await tester.pump();
     expect(find.text('ComfyUIを起動・接続中…'), findsOneWidget);
-    expect(tester.widget<IconButton>(generate).onPressed, isNull);
+    expect(tester.widget<FilledButton>(generate).onPressed, isNull);
 
     startup.completeError(StateError('起動タイムアウト'));
     await tester.pumpAndSettle();
     expect(find.textContaining('起動タイムアウト'), findsOneWidget);
-    expect(tester.widget<IconButton>(generate).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(generate).onPressed, isNotNull);
 
     available = true;
     await tester.pump(const Duration(seconds: 5));

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../domain/models/creator_search_target.dart';
 import '../../../../domain/models/saved_media_record.dart';
 import '../../../../services/service_providers.dart';
 import '../providers/saved_media_controller.dart';
+import '../../../../../widgets/design_parts.dart';
 
 class CreatorSiteBadges extends ConsumerStatefulWidget {
   const CreatorSiteBadges({
@@ -58,10 +60,10 @@ class _CreatorSiteBadgesState extends ConsumerState<CreatorSiteBadges> {
         }
 
         return Padding(
-          padding: EdgeInsets.only(top: widget.compact ? 4 : 6),
+          padding: EdgeInsets.only(top: widget.compact ? Space.x4 : Space.x8),
           child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: [
               ...matches.map((match) {
                 return _CreatorSiteBadge(
@@ -142,14 +144,14 @@ class _CreatorSiteBadge extends ConsumerWidget {
       message: 'Open ${match.target.label}: ${match.title}',
       child: Material(
         color: colors.$1,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Corner.full),
         child: InkWell(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(Corner.full),
           onTap: () => _open(context, ref),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 5 : 6,
-              vertical: compact ? 4 : 5,
+              horizontal: compact ? Space.x4 : Space.x8,
+              vertical: compact ? Space.x4 : Space.x4,
             ),
             child: _TargetFavicon(
               target: match.target,
@@ -198,7 +200,7 @@ class _CreatorSiteBadge extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
       }
     }
   }
@@ -262,14 +264,14 @@ class _DisplayNameLookupBadge extends ConsumerWidget {
       message: 'Find X display name',
       child: Material(
         color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Corner.full),
         child: InkWell(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(Corner.full),
           onTap: () => _lookup(context, ref),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 5 : 6,
-              vertical: compact ? 4 : 5,
+              horizontal: compact ? Space.x4 : Space.x8,
+              vertical: compact ? Space.x4 : Space.x4,
             ),
             child: Icon(
               Icons.manage_search_rounded,
@@ -321,19 +323,19 @@ class _DisplayNameLookupBadge extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: Space.x12),
                     child: Text(
                       'Open a web search, then enter the display name to save it locally.',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
-                  TextField(
+                  LabeledField(label: 'Display name', child: TextField(
                     controller: controller,
                     decoration: const InputDecoration(
-                      labelText: 'Display name',
+                      label: FieldLabel('Display name'),
                     ),
                     onSubmitted: (value) => Navigator.of(context).pop(value),
-                  ),
+                  )),
                 ],
               ),
             ),
@@ -387,7 +389,7 @@ class _DisplayNameLookupBadge extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
       }
     }
   }

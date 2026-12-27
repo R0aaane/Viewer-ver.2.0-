@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../domain/models/creator_search_target.dart';
 import '../../../../services/service_providers.dart';
+import '../../../../../widgets/design_parts.dart';
 
 Future<void> showCreatorSearchSheet({
   required BuildContext context,
@@ -28,11 +30,11 @@ Future<void> showCreatorSearchSheet({
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+              padding: const EdgeInsets.fromLTRB(Space.x24, Space.x4, Space.x24, Space.x12),
               child: Row(
                 children: [
                   const Icon(Icons.manage_search_rounded),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: Space.x12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -76,7 +78,7 @@ Future<void> showCreatorSearchSheet({
                 onTap: () => Navigator.of(sheetContext).pop(target),
               );
             }),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.x8),
           ],
         ),
       );
@@ -98,7 +100,7 @@ Future<void> showCreatorSearchSheet({
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
+      ).showSnackBar(errorSnackBar(error.toString()));
     }
   }
 }
@@ -119,7 +121,7 @@ class _SearchTargetFavicon extends StatelessWidget {
               width: 20,
               height: 20,
               errorBuilder: (context, error, stackTrace) {
-                return Icon(target.icon, size: 22);
+                return Icon(target.icon, size: IconSize.x24);
               },
             )
           : Image.asset(
@@ -127,7 +129,7 @@ class _SearchTargetFavicon extends StatelessWidget {
               width: 20,
               height: 20,
               errorBuilder: (context, error, stackTrace) {
-                return Icon(target.icon, size: 22);
+                return Icon(target.icon, size: IconSize.x24);
               },
             ),
     );

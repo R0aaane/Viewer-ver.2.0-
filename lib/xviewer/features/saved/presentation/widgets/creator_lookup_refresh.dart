@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../domain/models/creator_search_target.dart';
 import '../../../../domain/models/saved_media_record.dart';
 import '../../../../services/service_providers.dart';
@@ -174,13 +175,13 @@ class _CreatorLookupResultTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: Space.x8),
         if (result.matches.isEmpty)
           const Text('No matches found')
         else ...[
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: result.matches.map((match) {
               return Chip(
                 avatar: _TargetFavicon(target: match.target),
@@ -189,10 +190,9 @@ class _CreatorLookupResultTile extends StatelessWidget {
             }).toList(growable: false),
           ),
           if (names.length > 1) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.x8),
             ...names.map((name) {
               return RadioListTile<String>(
-                dense: true,
                 contentPadding: EdgeInsets.zero,
                 value: name,
                 groupValue: selectedName,
@@ -225,7 +225,7 @@ class _TargetFavicon extends StatelessWidget {
         width: 16,
         height: 16,
         errorBuilder: (context, error, stackTrace) =>
-            Icon(target.icon, size: 16),
+            Icon(target.icon, size: IconSize.x16),
       );
     }
     return Image.network(
@@ -233,7 +233,7 @@ class _TargetFavicon extends StatelessWidget {
       width: 16,
       height: 16,
       errorBuilder: (context, error, stackTrace) =>
-          Icon(target.icon, size: 16),
+          Icon(target.icon, size: IconSize.x16),
     );
   }
 }

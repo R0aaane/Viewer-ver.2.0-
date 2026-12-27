@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'dart:typed_data';
 import 'dart:async';
 
+import '../app/design_tokens.dart';
 import '../repository/generated_media_repository.dart';
 import 'widgets/scene_ui.dart';
 import 'generation_jobs_page.dart';
 import 'generation_chat_page.dart';
 import 'image_prompt_page.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
 
 typedef _Json = Map<String, dynamic>;
 const _categories = {'artist': 'アーティスト', 'generation': '生成タグ', 'free': '手動タグ', 'character': 'キャラクター', 'series': 'シリーズ'};
@@ -29,7 +32,10 @@ class GeneratedGalleryPage extends StatefulWidget {
   final Future<List<String>> Function()? loadGenerationArtists;
   final bool localGenerationChat;
 
-  const GeneratedGalleryPage({super.key, required this.baseUrl, this.token, this.sendToHost, this.reconnect, this.libraryLabel, this.reconnectLibrary, this.viewHostImages, this.createImages, this.checkComfy, this.loadGenerationArtists, this.localGenerationChat = false});
+  /// Goes straight on to making an image; the gallery is behind it.
+  final bool startGeneration;
+
+  const GeneratedGalleryPage({super.key, required this.baseUrl, this.token, this.sendToHost, this.reconnect, this.libraryLabel, this.reconnectLibrary, this.viewHostImages, this.createImages, this.checkComfy, this.loadGenerationArtists, this.localGenerationChat = false, this.startGeneration = false});
 
   @override
   State<GeneratedGalleryPage> createState() => _GeneratedGalleryPageState();
@@ -54,6 +60,7 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
   _ComfyStatus _comfyStatus = _ComfyStatus.checking;
   String? _generationError;
   int offset = 0;
+  bool selecting = false;
   late Future<_Json> page = fetch();
   late Future<List<_Json>> tagIndex = repo.tags();
   late final Timer _connectionTimer;
@@ -70,6 +77,11 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
     );
     pollChanges();
     _refreshComfyStatus();
+    if (widget.startGeneration) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openGeneration();
+      });
+    }
   }
 
   Future<void> _refreshComfyStatus() async {
@@ -149,7 +161,9 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
       child: Semantics(
         liveRegion: true,
         child: ListTile(
-          dense: true,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: context.pageMargin,
+          ),
           leading: _openingGeneration
               ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
               : Icon(error == null ? icon : Icons.error_outline),
@@ -234,7 +248,7 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
         if (error.response?.statusCode == 409) reload(start: offset);
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(_error(error))));
+        ).showSnackBar(errorSnackBar(_error(error)));
       }
     }
   }
@@ -246,7 +260,11 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
       content: Text('${ids.length}枚の原本・サムネイル・タグを完全に削除します。このサービスが管理するComfyUI出力元も削除します。復元できません。ホストへ送ったコピーは別途削除してください。'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('完全削除')),
+        FilledButton(
+          style: dangerButtonStyle(context),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('完全削除'),
+        ),
       ],
     ));
     if (confirmed != true || !mounted) return;
@@ -314,35 +332,129 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
     }
   }
 
+  /// Columns of pictures in their own proportions, in reading order.
+  Widget _pictures(List<_Json> items) => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = (constraints.maxWidth / 240).round().clamp(2, 6);
+      return SingleChildScrollView(
+        padding: EdgeInsets.all(context.pageMargin),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var column = 0; column < columns; column++) ...[
+              if (column > 0) const SizedBox(width: Space.x12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = column; i < items.length; i += columns)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Space.x12),
+                        child: _picture(items[i]),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _picture(_Json row) {
+    final id = row['mediaId'] as String;
+    final version = row['tagVersion'] as int?;
+    final favorite = row['favorite'] == 1;
+    final name = row['name'] as String;
+    final tags = (row['tags'] as List? ?? [])
+        .map((t) => '${_categories[t['category']] ?? t['category']}: ${t['name']}')
+        .join(' · ');
+    void pick() => toggle(id, version!, epoch: row['epoch'] as String?);
+    final choosing = selecting || selected.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(Corner.x12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: choosing ? (version == null ? null : pick) : () => open(row),
+            onLongPress: version == null ? null : pick,
+            child: Semantics(
+              button: true,
+              label: name,
+              selected: selected.containsKey(id),
+              child: Stack(
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 96),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: _Thumbnail(
+                        repo,
+                        id,
+                        BoxFit.fitWidth,
+                        key: ValueKey('$id.${repo.cacheGeneration}'),
+                      ),
+                    ),
+                  ),
+                  if (choosing && version != null)
+                    Positioned(
+                      top: Space.x8,
+                      left: Space.x8,
+                      child: CoverCheck(selected: selected.containsKey(id)),
+                    ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: IconButton(
+                      tooltip: favorite ? 'お気に入りを解除' : 'お気に入りに追加',
+                      onPressed: () => change(() async {
+                        await repo.favorite(
+                          id,
+                          !favorite,
+                          epoch: row['epoch'] as String?,
+                          version: row['version'] as int?,
+                        );
+                      }),
+                      icon: CoverStar(isFavorite: favorite),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: Space.x4),
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.text.bodyMedium,
+        ),
+        if (tags.isNotEmpty)
+          Text(
+            tags,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.text.bodySmall,
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = selected.isNotEmpty;
+    // The state would push the title out of a phone's app bar.
+    final phone = MediaQuery.sizeOf(context).width < Breakpoint.medium;
     return Scaffold(
       appBar: AppBar(
         title: Text(active ? '${selected.length}件を選択' : widget.libraryLabel == null ? '生成画像' : '生成画像（${widget.libraryLabel}）'),
         actions: [
-          if (active && widget.sendToHost != null)
-            TextButton.icon(
-              icon: const Icon(Icons.cloud_upload_outlined),
-              label: Text(_sendingToHost ? '送信中…' : 'ホストへ送る'),
-              onPressed: _sendingToHost ? null : () async {
-                final ids = selected.keys.toList();
-                setState(() => _sendingToHost = true);
-                try {
-                  await widget.sendToHost!(ids);
-                  if (mounted) setState(selected.clear);
-                } catch (_) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('ホストへ送信できませんでした。ローカル画像は保持されています。接続を確認して再試行してください。')),
-                    );
-                  }
-                } finally {
-                  if (mounted) setState(() => _sendingToHost = false);
-                }
-              },
-            ),
-          _ConnectionLabel(repo),
+          if (!phone) _ConnectionLabel(repo),
           IconButton(
             tooltip: deleted ? 'ギャラリーに戻る' : '削除済み画像',
             icon: Icon(
@@ -354,27 +466,16 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
             }),
           ),
           IconButton(
-            tooltip: '画像を生成',
-            icon: const Icon(Icons.auto_awesome),
-            onPressed: _openingGeneration ? null : _openGeneration,
+            tooltip: active || selecting ? '選択を解除' : '画像を選択',
+            icon: Icon(
+              active || selecting ? Icons.close : Icons.checklist_outlined,
+            ),
+            onPressed: () => setState(() {
+              selecting = !(active || selecting);
+              selected.clear();
+            }),
           ),
-          if (active) ...[
-            TextButton.icon(
-              onPressed: _sendingToHost ? null : deleteSelected,
-              icon: const Icon(Icons.delete_forever),
-              label: const Text('完全削除'),
-            ),
-            TextButton.icon(
-              label: const Text('タグ編集'),
-              icon: const Icon(Icons.sell_outlined),
-              onPressed: () => chooseTag(filtering: false),
-            ),
-            IconButton(
-              tooltip: '選択を解除',
-              icon: const Icon(Icons.close),
-              onPressed: () => setState(selected.clear),
-            ),
-          ] else
+          if (!active)
             IconButton(
               tooltip: '更新',
               icon: const Icon(Icons.refresh),
@@ -382,131 +483,195 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
             ),
         ],
       ),
+      bottomNavigationBar: BottomAction(
+        child: active
+            ? Wrap(
+                spacing: Space.x8,
+                runSpacing: Space.x8,
+                children: [
+          if (widget.sendToHost != null)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.cloud_upload_outlined),
+              label: Text(_sendingToHost ? '送信中…' : 'ホストへ送る'),
+              onPressed: _sendingToHost ? null : () async {
+                final ids = selected.keys.toList();
+                setState(() => _sendingToHost = true);
+                try {
+                  await widget.sendToHost!(ids);
+                  if (mounted) setState(() {
+                    selected.clear();
+                    selecting = false;
+                  });
+                } catch (_) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      errorSnackBar('ホストへ送信できませんでした。ローカル画像は保持されています。接続を確認して再試行してください。'),
+                    );
+                  }
+                } finally {
+                  if (mounted) setState(() => _sendingToHost = false);
+                }
+              },
+            ),
+          OutlinedButton.icon(
+            label: const Text('タグ編集'),
+            icon: const Icon(Icons.sell_outlined),
+            onPressed: () => chooseTag(filtering: false),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.colors.danger,
+            ),
+            onPressed: _sendingToHost ? null : deleteSelected,
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('完全削除'),
+          ),
+                ],
+              )
+            : FilledButton.icon(
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('画像を生成'),
+                onPressed: _openingGeneration ? null : _openGeneration,
+              ),
+      ),
       body: SafeArea(
         child: Column(
           children: [
-            if (widget.checkComfy != null || _openingGeneration || _generationError != null)
-              _generationStatusBar(),
-            if (widget.sendToHost != null)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('このPCで生成した画像をホストへ自動送信します。閲覧はホームの「生成画像」から。送信できない場合は原本を保持して再試行します。'),
+            // Large text or an open tag list must leave room for the pictures.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.5,
               ),
-            Padding(
-              padding: const EdgeInsets.all(SceneSpace.x2),
-              child: SceneSearchField(
-                controller: prompt,
-                hintText: 'プロンプトを検索',
-                onSubmitted: (value) {
-                  search = value;
-                  reload();
-                },
-                onClear: () {
-                  prompt.clear();
-                  search = '';
-                  reload();
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilterChip(
-                    label: const Text('お気に入り'),
-                    selected: favorites,
-                    onSelected: (v) {
-                      favorites = v;
-                      reload();
-                    },
-                  ),
-                  ActionChip(
-                    label: const Text('タグ条件'),
-                    onPressed: () => chooseTag(filtering: true),
-                  ),
-                  if (dates == null)
-                    ActionChip(label: const Text('作成期間'), onPressed: pickDates)
-                  else
-                    InputChip(
-                      label: Text(
-                        '${_day(dates!.start)} ～ ${_day(dates!.end)}',
-                      ),
-                      onPressed: pickDates,
-                      onDeleted: () {
-                        dates = null;
-                        reload();
-                      },
-                    ),
-                  DropdownButton<String>(
-                    value: sort,
-                    items: const [
-                      DropdownMenuItem(value: 'newest', child: Text('新しい順')),
-                      DropdownMenuItem(value: 'oldest', child: Text('古い順')),
-                      DropdownMenuItem(value: 'name', child: Text('名前順')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        sort = v;
-                        reload();
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-            FutureBuilder<List<_Json>>(
-              future: tagIndex,
-              builder: (context, snapshot) => ExpansionTile(
-                title: const Text('アーティスト・生成タグから探す'),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Wrap(spacing: 8, children: [
-                      if (snapshot.hasError) Text(_error(snapshot.error)),
-                      if (!snapshot.hasError && !snapshot.hasData) const Text('タグを取得中'),
-                      if (snapshot.data?.isEmpty == true) const Text('画像を選択して「タグ編集」で分類できます'),
-                      for (final tag in snapshot.data ?? <_Json>[])
-                        ActionChip(label: Text('${_categories[tag['category']] ?? tag['category']}: ${tag['name']} (${tag['count']})'),
-                          onPressed: () {
-                            final entry = (mode: 'all_tags', category: tag['category'] as String, name: tag['name'] as String);
-                            if (!filters.contains(entry)) filters.add(entry);
-                            reload();
-                          }),
-                    ]),
-                  ),
-                ],
-              ),
-            ),
-            if (filters.isNotEmpty)
-              SizedBox(
-                height: 48,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
+              child: SingleChildScrollView(
+                child: Column(
                   children: [
-                    for (final f in filters)
-                      InputChip(
-                        label: Text(
-                          '${_modes[f.mode]} · ${_categories[f.category]} · ${f.name}',
-                        ),
-                        onDeleted: () {
-                          filters.remove(f);
+                    if (phone) _ConnectionLabel(repo),
+                    if (widget.checkComfy != null || _openingGeneration || _generationError != null)
+                      _generationStatusBar(),
+                    if (widget.sendToHost != null)
+                      const Padding(
+                        padding: EdgeInsets.all(Space.x12),
+                        child: Text('このPCで生成した画像をホストへ自動送信します。閲覧はホームの「生成画像」から。送信できない場合は原本を保持して再試行します。'),
+                      ),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: context.pageMargin, vertical: Space.x8),
+                      child: SceneSearchField(
+                        controller: prompt,
+                        hintText: 'プロンプトを検索',
+                        onSubmitted: (value) {
+                          search = value;
+                          reload();
+                        },
+                        onClear: () {
+                          prompt.clear();
+                          search = '';
                           reload();
                         },
                       ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.pageMargin,
+                      ),
+                      child: ChipRow(
+                        children: [
+                          ChoiceMenuChip<String>(
+                            tooltip: '並び順',
+                            value: sort,
+                            labels: const {
+                              'newest': '新しい順',
+                              'oldest': '古い順',
+                              'name': '名前順',
+                            },
+                            onSelected: (value) {
+                              sort = value;
+                              reload();
+                            },
+                          ),
+                          FilterChip(
+                            label: const Text('お気に入り'),
+                            selected: favorites,
+                            onSelected: (v) {
+                              favorites = v;
+                              reload();
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('タグ条件'),
+                            onPressed: () => chooseTag(filtering: true),
+                          ),
+                          if (dates == null)
+                            ActionChip(
+                              label: const Text('作成期間'),
+                              onPressed: pickDates,
+                            )
+                          else
+                            InputChip(
+                              label: Text(
+                                '${_day(dates!.start)} ～ ${_day(dates!.end)}',
+                              ),
+                              onPressed: pickDates,
+                              onDeleted: () {
+                                dates = null;
+                                reload();
+                              },
+                            ),
+                          for (final f in filters)
+                            InputChip(
+                              label: Text(
+                                '${_modes[f.mode]} · ${_categories[f.category]} · ${f.name}',
+                              ),
+                              onDeleted: () {
+                                filters.remove(f);
+                                reload();
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    FutureBuilder<List<_Json>>(
+                      future: tagIndex,
+                      builder: (context, snapshot) => ExpansionTile(
+                        shape: const Border(),
+                        tilePadding: EdgeInsets.symmetric(
+                          horizontal: context.pageMargin,
+                        ),
+                        title: const Text('アーティスト・生成タグから探す'),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(Space.x8),
+                            child: Wrap(spacing: Space.x8, runSpacing: Space.x8, children: [
+                              if (snapshot.hasError) Text(_error(snapshot.error)),
+                              if (!snapshot.hasError && !snapshot.hasData) const Text('タグを取得中'),
+                              if (snapshot.data?.isEmpty == true) const Text('画像を選択して「タグ編集」で分類できます'),
+                              for (final tag in snapshot.data ?? <_Json>[])
+                                ActionChip(label: Text('${_categories[tag['category']] ?? tag['category']}: ${tag['name']} (${tag['count']})'),
+                                  onPressed: () {
+                                    final entry = (mode: 'all_tags', category: tag['category'] as String, name: tag['name'] as String);
+                                    if (!filters.contains(entry)) filters.add(entry);
+                                    reload();
+                                  }),
+                            ]),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
+            ),
             Expanded(
               child: FutureBuilder<_Json>(
                 future: page,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
+                    return SingleChildScrollView(
+              padding: EdgeInsets.all(context.pageMargin),
+              child: const SkeletonGrid(label: '生成画像を読み込み中'),
+            );
                   }
                   if (snapshot.hasError) {
-                    return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    return Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
                       SceneEmptyState(icon: Icons.cloud_off, title: _error(snapshot.error)),
                       if (widget.reconnectLibrary != null)
                         TextButton.icon(icon: const Icon(Icons.refresh), label: const Text('再接続して更新'), onPressed: () async {
@@ -514,10 +679,10 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
                             await widget.reconnectLibrary!();
                             if (mounted) reload(start: offset);
                           } catch (error) {
-                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ライブラリに接続できません: $error')));
+                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(errorSnackBar('ライブラリに接続できません: $error'));
                           }
                         }),
-                    ]));
+                    ])));
                   }
                   final items = (snapshot.data!['items'] as List).cast<_Json>();
                   return Column(
@@ -528,79 +693,7 @@ class _GeneratedGalleryPageState extends State<GeneratedGalleryPage> {
                                 icon: Icons.collections_outlined,
                                 title: '該当する生成画像はありません',
                               )
-                            : GridView.builder(
-                                padding: const EdgeInsets.all(8),
-                                gridDelegate:
-                                    const SliverGridDelegateWithMaxCrossAxisExtent(
-                                      maxCrossAxisExtent: 200,
-                                      crossAxisSpacing: 8,
-                                      mainAxisSpacing: 8,
-                                    ),
-                                itemCount: items.length,
-                                itemBuilder: (context, i) {
-                                  final row = items[i];
-                                  final id = row['mediaId'] as String;
-                                  final version = row['tagVersion'] as int?;
-                                  final favorite = row['favorite'] == 1;
-                                  return Card(
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      onTap: () => open(row),
-                                      onLongPress: version != null
-                                          ? () => toggle(
-                                              id,
-                                              version,
-                                              epoch: row['epoch'],
-                                            )
-                                          : null,
-                                      child: GridTile(
-                                        header: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Checkbox(
-                                              value: selected.containsKey(id),
-                                              onChanged: version != null
-                                                  ? (_) => toggle(
-                                                      id,
-                                                      version,
-                                                      epoch: row['epoch'],
-                                                    )
-                                                  : null,
-                                            ),
-                                            GalleryFavoriteButton(
-                                              isFavorite: favorite,
-                                              onPressed: () => change(() async {
-                                                await repo.favorite(
-                                                  id,
-                                                  !favorite,
-                                                  epoch:
-                                                      row['epoch'] as String?,
-                                                  version:
-                                                      row['version'] as int?,
-                                                );
-                                              }),
-                                            ),
-                                          ],
-                                        ),
-                                        footer: GridTileBar(
-                                          title: Text(row['name'] as String),
-                                          subtitle: Text((row['tags'] as List? ?? []).map((t) => '${_categories[t['category']] ?? t['category']}: ${t['name']}').join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                          backgroundColor: Colors.black54,
-                                        ),
-                                        child: _Thumbnail(
-                                          repo,
-                                          id,
-                                          BoxFit.cover,
-                                          key: ValueKey(
-                                            '$id.${repo.cacheGeneration}',
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                            : _pictures(items),
                       ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -706,6 +799,7 @@ class _TagDialog extends StatefulWidget {
 class _TagDialogState extends State<_TagDialog> {
   late String mode = widget.filtering ? 'all_tags' : 'add';
   String category = 'free', name = '';
+  bool nameMissing = false;
   @override
   Widget build(BuildContext context) {
     final modes = widget.filtering
@@ -717,7 +811,8 @@ class _TagDialogState extends State<_TagDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButton<String>(
+            SelectBox(label: '条件', child: DropdownButton<String>(
+              style: context.text.bodyLarge,
               isExpanded: true,
               value: mode,
               items: [
@@ -725,8 +820,10 @@ class _TagDialogState extends State<_TagDialog> {
                   DropdownMenuItem(value: e.key, child: Text(e.value)),
               ],
               onChanged: (v) => setState(() => mode = v!),
-            ),
-            DropdownButton<String>(
+            )),
+            const SizedBox(height: Space.x24),
+            SelectBox(label: 'カテゴリ', child: DropdownButton<String>(
+              style: context.text.bodyLarge,
               isExpanded: true,
               value: category,
               items: [
@@ -734,12 +831,19 @@ class _TagDialogState extends State<_TagDialog> {
                   DropdownMenuItem(value: e.key, child: Text(e.value)),
               ],
               onChanged: (v) => setState(() => category = v!),
-            ),
-            TextField(
+            )),
+            const SizedBox(height: Space.x24),
+            LabeledField(label: 'タグ名', child: TextField(
               maxLength: 128,
-              decoration: const InputDecoration(labelText: 'タグ名'),
-              onChanged: (v) => setState(() => name = v.trim()),
-            ),
+              decoration: InputDecoration(
+                label: const FieldLabel('タグ名'),
+                errorText: nameMissing ? 'タグ名を入力してください' : null,
+              ),
+              onChanged: (v) => setState(() {
+                name = v.trim();
+                nameMissing = false;
+              }),
+            )),
           ],
         ),
       ),
@@ -750,7 +854,7 @@ class _TagDialogState extends State<_TagDialog> {
         ),
         FilledButton(
           onPressed: name.isEmpty
-              ? null
+              ? () => setState(() => nameMissing = true)
               : () => Navigator.pop(context, (
                   mode: mode,
                   category: category,
@@ -838,7 +942,7 @@ class _GeneratedDetailState extends State<_GeneratedDetail> {
         if (error.response?.statusCode == 409) refresh();
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(_error(error))));
+        ).showSnackBar(errorSnackBar(_error(error)));
       }
     }
   }
@@ -936,7 +1040,10 @@ class _GeneratedDetailState extends State<_GeneratedDetail> {
       future: data,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return SingleChildScrollView(
+              padding: EdgeInsets.all(context.pageMargin),
+              child: const SkeletonGrid(label: '生成画像を読み込み中'),
+            );
         }
         if (snapshot.hasError) {
           return Center(
@@ -954,7 +1061,7 @@ class _GeneratedDetailState extends State<_GeneratedDetail> {
           _ => '保存画像の更新日時',
         };
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(context.pageMargin),
           children: [
             Text(detail['name'], style: Theme.of(context).textTheme.titleLarge),
             Text(
@@ -988,7 +1095,7 @@ class _GeneratedDetailState extends State<_GeneratedDetail> {
               ),
             ),
             Wrap(
-              spacing: 6,
+              spacing: Space.x8,
               children: [
                 for (final t in detail['tags'])
                   Chip(

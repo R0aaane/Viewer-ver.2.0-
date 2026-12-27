@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../database/tag_service.dart';
 import '../models/tag.dart' as model;
 import '../repository/mediaRepository.dart';
 import 'TagResults.dart';
 import 'widgets/scene_ui.dart';
+import '../widgets/design_parts.dart';
 
 class ArtistTagIndexPage extends StatefulWidget {
   final TagService tagService;
@@ -63,7 +65,7 @@ class _ArtistTagIndexPageState extends State<ArtistTagIndexPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: EdgeInsets.fromLTRB(context.pageMargin, Space.x12, context.pageMargin, Space.x12),
             child: SceneSearchField(
               controller: _searchController,
               hintText: '作者名で検索',
@@ -80,7 +82,10 @@ class _ArtistTagIndexPageState extends State<ArtistTagIndexPage> {
               future: widget.tagService.listTagsByCategory(model.TagCategory.artist),
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
+                  return SingleChildScrollView(
+                padding: EdgeInsets.all(context.pageMargin),
+                child: const SkeletonList(label: '作者を読み込み中'),
+              );
                 }
                 if (snapshot.hasError) {
                   return SceneEmptyState(
@@ -127,7 +132,7 @@ class _ArtistTagIndexPageState extends State<ArtistTagIndexPage> {
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                  padding: const EdgeInsets.fromLTRB(Space.x12, Space.x12, Space.x12, Space.x24),
                   itemCount: keys.length,
                   itemBuilder: (context, index) {
                     final key = keys[index];
@@ -288,11 +293,12 @@ class _GroupSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: Space.x12),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         initiallyExpanded: title == 'あ' || title == 'A',
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        childrenPadding: const EdgeInsets.only(bottom: 8),
+        tilePadding: const EdgeInsets.symmetric(horizontal: Space.x16, vertical: Space.x4),
+        childrenPadding: const EdgeInsets.only(bottom: Space.x8),
         title: Text('$title (${items.length})'),
         children: [
           for (final name in items)

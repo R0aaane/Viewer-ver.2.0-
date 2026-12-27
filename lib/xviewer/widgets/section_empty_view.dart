@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+
 class SectionEmptyView extends StatelessWidget {
   const SectionEmptyView({
     super.key,
@@ -13,8 +15,8 @@ class SectionEmptyView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(Space.x24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -22,7 +24,7 @@ class SectionEmptyView extends StatelessWidget {
               title,
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.x8),
             Text(
               message,
               textAlign: TextAlign.center,

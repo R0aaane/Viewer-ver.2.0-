@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
+import 'design_parts.dart';
+
 final _tokenBeforeCursor = RegExp(r'\S+$');
 final _tokenAfterCursor = RegExp(r'^\S+');
 
@@ -92,16 +95,15 @@ class HitomiSearchField<T extends Object> extends StatelessWidget {
         );
       },
       fieldViewBuilder: (context, controller, focusNode, submitOption) {
-        return TextField(
+        return LabeledField(label: '検索タグ', child: TextField(
           controller: controller,
           focusNode: focusNode,
           maxLines: 3,
           minLines: 1,
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
-            labelText: '検索タグ',
+            label: FieldLabel('検索タグ'),
             hintText: 'artist:名前 language:japanese',
-            border: OutlineInputBorder(),
           ),
           textInputAction: TextInputAction.search,
           onEditingComplete: () {
@@ -109,7 +111,7 @@ class HitomiSearchField<T extends Object> extends StatelessWidget {
             submitOption();
             if (!selectedOnSubmit) onSearch();
           },
-        );
+        ));
       },
       optionsViewBuilder: (context, onSelected, options) {
         final highlighted = AutocompleteHighlightedOption.of(context);
@@ -118,7 +120,7 @@ class HitomiSearchField<T extends Object> extends StatelessWidget {
           alignment: Alignment.topLeft,
           child: Material(
             elevation: 6,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(Corner.x8),
             clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520, maxHeight: 240),
@@ -132,7 +134,6 @@ class HitomiSearchField<T extends Object> extends StatelessWidget {
                   final namespace = namespaceFor?.call(suggestion);
                   final count = countFor?.call(suggestion);
                   return ListTile(
-                    dense: true,
                     selected: index == highlighted,
                     selectedTileColor: Theme.of(
                       context,
@@ -192,13 +193,13 @@ class HitomiSearchPager extends StatelessWidget {
     final pages = (total + pageSize - 1) ~/ pageSize;
     final theme = Theme.of(context);
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: Space.x8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: Space.x12, vertical: Space.x4),
         child: Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
+          spacing: Space.x12,
           children: [
             Text(
               '${total}件中 ${start + 1}〜${start + itemCount}件を表示',
@@ -261,16 +262,16 @@ class HitomiSearchPager extends StatelessWidget {
           title: const Text('ページへ移動'),
           content: Form(
             key: formKey,
-            child: TextFormField(
+            child: LabeledField(label: 'ページ番号（1〜$pages）', child: TextFormField(
               autofocus: true,
               keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: 'ページ番号（1〜$pages）'),
+              decoration: InputDecoration(label: FieldLabel('ページ番号（1〜$pages）')),
               onChanged: (value) => destination = int.tryParse(value) ?? 0,
               onFieldSubmitted: (_) => submit(),
               validator: (_) => destination >= 1 && destination <= pages
                   ? null
                   : '1〜$pages のページ番号を入力してください。',
-            ),
+            )),
           ),
           actions: [
             TextButton(

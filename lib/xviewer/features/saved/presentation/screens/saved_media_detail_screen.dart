@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../domain/models/save_location_type.dart';
 import '../../../../domain/models/saved_media_record.dart';
@@ -15,6 +16,8 @@ import '../models/saved_media_viewer_context.dart';
 import '../providers/saved_media_controller.dart';
 import '../widgets/creator_search_sheet.dart';
 import '../widgets/creator_site_badges.dart';
+import '../../../../../widgets/cover_parts.dart';
+import '../../../../../widgets/design_parts.dart';
 
 class SavedMediaDetailScreen extends ConsumerStatefulWidget {
   const SavedMediaDetailScreen({
@@ -137,9 +140,11 @@ class _SavedMediaDetailScreenState
             appBar: AppBar(
               title: Text('@${record.authorUsername}'),
               bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(26),
+                preferredSize: Size.fromHeight(
+                  MediaQuery.textScalerOf(context).scale(20) + Space.x8,
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: Space.x8),
                   child: Text(
                     '${safeIndex + 1} / ${recordList.length}${sourceTitle.isNotEmpty ? '  •  $sourceTitle' : ''}',
                     style: Theme.of(context).textTheme.bodySmall,
@@ -159,7 +164,7 @@ class _SavedMediaDetailScreenState
               ],
             ),
             body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(context.pageMargin),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 920),
@@ -175,12 +180,12 @@ class _SavedMediaDetailScreenState
                         onPrev: () => _prev(recordList),
                         onNext: () => _next(recordList),
                       ),
-                      const SizedBox(height: 20),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: Space.x24),
+                      Wrap(
+                        spacing: Space.x16,
+                        runSpacing: Space.x12,
                         children: [
-                          Expanded(
-                            child: Column(
+                          Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _CreatorNameButton(
@@ -192,7 +197,7 @@ class _SavedMediaDetailScreenState
                                     authorUsername: record.authorUsername,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: Space.x4),
                                 Text(
                                   '@${record.authorUsername}',
                                   style: Theme.of(
@@ -204,13 +209,12 @@ class _SavedMediaDetailScreenState
                                   allowNetworkLookup: true,
                                 ),
                               ],
-                            ),
                           ),
                           Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                            spacing: Space.x8,
+                            runSpacing: Space.x8,
                             children: [
-                              FilledButton.tonalIcon(
+                              OutlinedButton.icon(
                                 onPressed: () => _openPost(
                                   context,
                                   ref,
@@ -221,7 +225,7 @@ class _SavedMediaDetailScreenState
                               ),
                               if (record.saveLocationType ==
                                   SaveLocationType.gallery)
-                                FilledButton.tonalIcon(
+                                OutlinedButton.icon(
                                   onPressed: () => _openGallery(context, ref),
                                   icon: const Icon(
                                     Icons.photo_library_outlined,
@@ -233,21 +237,21 @@ class _SavedMediaDetailScreenState
                         ],
                       ),
                       if (record.text.trim().isNotEmpty) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: Space.x16),
                         Text(
                           record.text,
                           style: Theme.of(context).textTheme.bodyLarge,
                         ),
                       ],
-                      const SizedBox(height: 20),
+                      const SizedBox(height: Space.x24),
                       _SectionCard(
                         title: 'Tags',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
+                              spacing: Space.x8,
+                              runSpacing: Space.x8,
                               children: [
                                 ...record.tags.map((tag) {
                                   return InputChip(
@@ -276,7 +280,7 @@ class _SavedMediaDetailScreenState
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: Space.x16),
                       _SectionCard(
                         title: 'Saved info',
                         child: Column(
@@ -354,7 +358,7 @@ class _SavedMediaDetailScreenState
     required VoidCallback onNext,
   }) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(Corner.x12),
       child: AspectRatio(
         aspectRatio: 1,
         child: Stack(
@@ -364,13 +368,13 @@ class _SavedMediaDetailScreenState
                   ? Image.file(previewFile, fit: BoxFit.contain)
                   : imageUrl.startsWith('http')
                   ? Image.network(imageUrl, fit: BoxFit.contain)
-                  : const ColoredBox(
-                      color: Color(0xFFE5E7EB),
+                  : ColoredBox(
+                      color: context.colors.surface,
                       child: Icon(Icons.image_not_supported_outlined),
                     ),
             ),
             Positioned(
-              left: 12,
+              left: Space.x12,
               top: 0,
               bottom: 0,
               child: _ReaderNavigationButton(
@@ -381,7 +385,7 @@ class _SavedMediaDetailScreenState
               ),
             ),
             Positioned(
-              right: 12,
+              right: Space.x12,
               top: 0,
               bottom: 0,
               child: _ReaderNavigationButton(
@@ -485,7 +489,7 @@ class _SavedMediaDetailScreenState
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
       }
     }
   }
@@ -497,7 +501,7 @@ class _SavedMediaDetailScreenState
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ).showSnackBar(errorSnackBar(error.toString()));
       }
     }
   }
@@ -531,18 +535,18 @@ class _CreatorNameButton extends StatelessWidget {
     return Tooltip(
       message: 'Search creator',
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(Corner.x8),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: Space.x4),
           child: Text(
             name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              color: colorScheme.primary,
+              color: colorScheme.secondary,
               decoration: TextDecoration.underline,
-              decorationColor: colorScheme.primary,
+              decorationColor: colorScheme.secondary,
             ),
           ),
         ),
@@ -569,15 +573,15 @@ class _ReaderNavigationButton extends StatelessWidget {
     return Center(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.35),
+          color: Scrim.bg,
           shape: BoxShape.circle,
         ),
         child: IconButton(
           onPressed: enabled ? onPressed : null,
-          icon: Icon(icon, size: 28),
+          icon: Icon(icon, size: IconSize.x24),
           tooltip: tooltip,
-          color: Colors.white,
-          disabledColor: Colors.white38,
+          color: Scrim.text,
+          disabledColor: Scrim.text,
           constraints: const BoxConstraints.tightFor(width: 48, height: 48),
           style: IconButton.styleFrom(
             backgroundColor: Colors.transparent,
@@ -597,18 +601,9 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [SectionTitle(title), child],
     );
   }
 }
@@ -622,12 +617,12 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: Space.x12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label, style: Theme.of(context).textTheme.labelMedium),
-          const SizedBox(height: 2),
+          const SizedBox(height: Space.x4),
           SelectableText(value),
         ],
       ),

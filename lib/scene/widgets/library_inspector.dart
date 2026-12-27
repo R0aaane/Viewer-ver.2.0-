@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../app/design_tokens.dart';
 import '../../models/mediaItem.dart';
 import '../../models/tag.dart';
 import '../../models/tag_with_id.dart';
 import '../../services/item_name_service.dart';
 import '../../widgets/gallery_tag_picker.dart';
 import 'inspector_pane.dart';
+import '../../widgets/design_parts.dart';
 
 /// Reads tags only for the inspected item. Presentation never alters tag meaning.
 class LibraryInspector extends StatefulWidget {
@@ -57,7 +59,7 @@ class _LibraryInspectorState extends State<LibraryInspector> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('タグの更新を確認できませんでした。再度お試しください。')),
+          errorSnackBar('タグの更新を確認できませんでした。再度お試しください。'),
         );
       }
     } finally {
@@ -73,37 +75,37 @@ class _LibraryInspectorState extends State<LibraryInspector> {
       title: '詳細',
       onClose: widget.onClose,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(Space.x16),
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Corner.x12),
             child: SizedBox(height: 180, child: widget.preview),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: Space.x24),
           SelectableText(
             ItemNameService.formatMediaTitle(item.displayName, kind: item.kind),
             style: theme.textTheme.titleMedium,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Text(
             ItemNameService.kindLabel(item),
             style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.x16),
           FilledButton.icon(
             onPressed: _busy ? null : () => _runAndReload(widget.onOpen),
             icon: const Icon(Icons.open_in_new),
             label: const Text('開く'),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: Space.x24),
           Text('ファイル情報', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           _Metadata(label: 'フォルダ', value: widget.folderLabel),
           if (item.sizeBytes != null)
             _Metadata(label: 'サイズ', value: _formatSize(item.sizeBytes!)),
           if (item.modified != null)
             _Metadata(label: '更新日', value: _date(item.modified!)),
-          const SizedBox(height: 24),
+          const SizedBox(height: Space.x24),
           Row(
             children: [
               Expanded(child: Text('タグ', style: theme.textTheme.titleSmall)),
@@ -111,7 +113,7 @@ class _LibraryInspectorState extends State<LibraryInspector> {
                 onPressed: _busy
                     ? null
                     : () => _runAndReload(widget.onEditTags),
-                icon: const Icon(Icons.add, size: 18),
+                icon: const Icon(Icons.add, size: IconSize.x20),
                 label: const Text('追加'),
               ),
             ],
@@ -146,17 +148,17 @@ class _LibraryInspectorState extends State<LibraryInspector> {
                     if (tags.any(
                       (entry) => entry.tag.category == category,
                     )) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: Space.x12),
                       Text(
                         galleryTagCategoryLabels[category]!,
                         style: theme.textTheme.labelLarge?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: Space.x8),
                       Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                        spacing: Space.x8,
+                        runSpacing: Space.x8,
                         children: [
                           for (final entry in tags.where(
                             (entry) => entry.tag.category == category,
@@ -192,7 +194,7 @@ class _Metadata extends StatelessWidget {
   final String value;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.only(bottom: Space.x12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -202,7 +204,7 @@ class _Metadata extends StatelessWidget {
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: Space.x4),
         SelectableText(value),
       ],
     ),

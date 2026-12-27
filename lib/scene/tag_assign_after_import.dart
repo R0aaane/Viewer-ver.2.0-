@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../database/tag_service.dart';
 import '../models/mediaItem.dart';
 import '../models/tag.dart' as model;
 import 'widgets/scene_ui.dart';
+import '../widgets/design_parts.dart';
 
 class TagAssignAfterImportPage extends StatefulWidget {
   final List<MediaItem> items;
@@ -147,7 +149,7 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('タグ付けに失敗しました: $error')),
+        errorSnackBar('タグ付けに失敗しました: $error'),
       );
     } finally {
       if (mounted) {
@@ -185,24 +187,35 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
             onPressed: _saving ? null : () => Navigator.pop(context, false),
             child: const Text('閉じる'),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Space.x8),
         ],
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(context.pageMargin),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SceneSurfaceCard(
+              Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final compact = constraints.maxWidth < 560;
-                    final categoryField = DropdownButtonFormField<model.TagCategory>(
+                    // Without room for two panes the page scrolls as a whole.
+                    final compact =
+                        constraints.maxWidth < Breakpoint.medium ||
+                        constraints.maxHeight <
+                            MediaQuery.textScalerOf(context).scale(480);
+                    Widget fill(Widget child) =>
+                        compact ? child : Expanded(child: child);
+                    final form = SceneSurfaceCard(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact = constraints.maxWidth < Breakpoint.medium;
+                    final categoryField = LabeledField(label: 'カテゴリ', child: DropdownButtonFormField<model.TagCategory>(
+                      style: context.text.bodyLarge,
                       value: _selectedCategory,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'カテゴリ',
+                        label: FieldLabel('カテゴリ'),
                       ),
                       onChanged: _saving
                           ? null
@@ -219,18 +232,19 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                             ),
                           )
                           .toList(growable: false),
-                    );
+                    ));
 
                     final inputField = TextField(
                       controller: _tagController,
                       enabled: !_saving,
                       decoration: const InputDecoration(
+                        label: FieldLabel('タグ名'),
                         hintText: '#タグを入力',
                       ),
                       onSubmitted: (_) => _addPendingTag(),
                     );
 
-                    final addButton = FilledButton.icon(
+                    final addButton = OutlinedButton.icon(
                       onPressed: _saving ? null : _addPendingTag,
                       icon: const Icon(Icons.add),
                       label: const Text('追加'),
@@ -241,32 +255,27 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           categoryField,
-                          const SizedBox(height: 12),
-                          inputField,
-                          const SizedBox(height: 12),
+                          const SizedBox(height: Space.x24),
+                          LabeledField(label: 'タグ名', child: inputField),
+                          const SizedBox(height: Space.x12),
                           addButton,
                         ],
                       );
                     }
 
                     return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         SizedBox(width: 180, child: categoryField),
-                        const SizedBox(width: 12),
-                        Expanded(child: inputField),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: Space.x12),
+                        Expanded(child: LabeledField(label: 'タグ名', child: inputField)),
+                        const SizedBox(width: Space.x12),
                         addButton,
                       ],
                     );
                   },
                 ),
-              ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final compact = constraints.maxWidth < 720;
+              );
                     final masterPanel = SceneSurfaceCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -275,28 +284,31 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                             title: '既存タグ候補',
                             trailing: _loadingMaster
                                 ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
+                                    width: 20,
+                                    height: 20,
                                     child: CircularProgressIndicator(strokeWidth: 2),
                                   )
                                 : null,
                           ),
-                          Expanded(
-                            child: _master.isEmpty
+                          fill(
+                            _master.isEmpty
                                 ? const SceneEmptyState(
                                     icon: Icons.label_outline,
                                     title: '候補がありません',
                                     message: '入力中の文字列やカテゴリに一致する既存タグが見つかりません。',
                                   )
                                 : ListView.separated(
+                                    shrinkWrap: compact,
+                                    physics: compact
+                                        ? const NeverScrollableScrollPhysics()
+                                        : null,
                                     itemCount: _master.length,
                                     separatorBuilder: (_, __) => const Divider(height: 1),
                                     itemBuilder: (context, index) {
                                       final tag = _master[index].tag;
                                       final pending = _isPending(tag);
                                       return ListTile(
-                                        dense: true,
-                                        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
                                         title: Text(
                                           tag.name,
                                           maxLines: 1,
@@ -304,7 +316,7 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                                         ),
                                         trailing: Icon(
                                           pending ? Icons.check : Icons.add,
-                                          size: 18,
+                                          size: IconSize.x20,
                                         ),
                                         onTap: _saving || pending ? null : () => _addExisting(tag),
                                       );
@@ -320,8 +332,8 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SceneSectionHeader(title: '追加予定'),
-                          Expanded(
-                            child: _pending.isEmpty
+                          fill(
+                            _pending.isEmpty
                                 ? const SceneEmptyState(
                                     icon: Icons.sell_outlined,
                                     title: 'まだタグは選ばれていません',
@@ -329,8 +341,8 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                                   )
                                 : SingleChildScrollView(
                                     child: Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
+                                      spacing: Space.x8,
+                                      runSpacing: Space.x8,
                                       children: _pending
                                           .map(
                                             (tag) => InputChip(
@@ -351,33 +363,46 @@ class _TagAssignAfterImportPageState extends State<TagAssignAfterImportPage> {
                     );
 
                     if (compact) {
-                      return Column(
-                        children: [
-                          Expanded(child: masterPanel),
-                          const SizedBox(height: 12),
-                          Expanded(child: pendingPanel),
-                        ],
+                      return SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            form,
+                            const SizedBox(height: Space.x16),
+                            pendingPanel,
+                            const SizedBox(height: Space.x16),
+                            masterPanel,
+                          ],
+                        ),
                       );
                     }
 
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    return Column(
                       children: [
-                        Expanded(child: masterPanel),
-                        const SizedBox(width: 12),
-                        Expanded(child: pendingPanel),
+                        form,
+                        const SizedBox(height: Space.x16),
+                        Expanded(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: masterPanel),
+                              const SizedBox(width: Space.x16),
+                              Expanded(child: pendingPanel),
+                            ],
+                          ),
+                        ),
                       ],
                     );
                   },
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.x16),
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
                 icon: _saving
                     ? const SizedBox(
-                        width: 18,
-                        height: 18,
+                        width: 20,
+                        height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.sell),

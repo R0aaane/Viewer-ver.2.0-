@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/generated_media_repository.dart';
 import '../repository/generation_chat_repository.dart';
+import '../widgets/design_parts.dart';
 
 class GenerationChatLorasPage extends StatefulWidget {
   final GenerationChatRepository repo;
@@ -78,11 +80,11 @@ class _GenerationChatLorasPageState extends State<GenerationChatLorasPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('作者タグとLoRA')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(context.pageMargin),
         children: [
           Wrap(
-            spacing: 12,
-            runSpacing: 8,
+            spacing: Space.x12,
+            runSpacing: Space.x8,
             children: [
               FilledButton.icon(
                 onPressed: _busy || !hasChoices ? null : () => _edit(),
@@ -102,7 +104,14 @@ class _GenerationChatLorasPageState extends State<GenerationChatLorasPage> {
             ],
           ),
           if (_busy) const LinearProgressIndicator(),
-          if (_error case final error?) Text(error),
+          if (_error case final error?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.x12),
+              child: Text(
+                error,
+                style: TextStyle(color: context.colors.danger),
+              ),
+            ),
           if (!_busy && _data != null && !hasChoices)
             const ListTile(title: Text('使用できるLoRAがありません')),
           for (final mapping in mappings)
@@ -197,17 +206,17 @@ class _LoraEditorState extends State<_LoraEditor> {
                               .take(12),
                     onSelected: (value) => _artist = value,
                     fieldViewBuilder: (context, controller, focus, submit) =>
-                        TextFormField(
+                        LabeledField(label: '作者タグ', child: TextFormField(
                           controller: controller,
                           focusNode: focus,
                           maxLength: 160,
-                          decoration: const InputDecoration(labelText: '作者タグ'),
+                          decoration: const InputDecoration(label: FieldLabel('作者タグ')),
                           onChanged: (value) => _artist = value,
                           onFieldSubmitted: (_) => submit(),
                           validator: (value) => (value?.trim().isEmpty ?? true)
                               ? '作者タグを入力してください'
                               : null,
-                        ),
+                        )),
                   )
                 else
                   ListTile(
@@ -215,9 +224,11 @@ class _LoraEditorState extends State<_LoraEditor> {
                     title: Text('$_artist · $_family'),
                   ),
                 if (widget.mapping == null)
-                  DropdownButtonFormField<String>(
+                  LabeledField(label: 'モデル系列', child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    style: context.text.bodyLarge,
                     initialValue: _family,
-                    decoration: const InputDecoration(labelText: 'モデル系列'),
+                    decoration: const InputDecoration(label: FieldLabel('モデル系列')),
                     items: [
                       for (final family in widget.options.keys)
                         DropdownMenuItem(value: family, child: Text(family)),
@@ -226,12 +237,14 @@ class _LoraEditorState extends State<_LoraEditor> {
                       _family = family;
                       _lora = null;
                     }),
-                  ),
-                DropdownButtonFormField<String>(
+                  )),
+                const SizedBox(height: Space.x24),
+                LabeledField(label: 'LoRA', child: DropdownButtonFormField<String>(
+                  style: context.text.bodyLarge,
                   key: ValueKey(_family),
                   initialValue: choices.contains(_lora) ? _lora : null,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'LoRA'),
+                  decoration: const InputDecoration(label: FieldLabel('LoRA')),
                   items: [
                     for (final name in choices)
                       DropdownMenuItem(
@@ -242,13 +255,14 @@ class _LoraEditorState extends State<_LoraEditor> {
                   onChanged: (value) => setState(() => _lora = value),
                   validator: (value) =>
                       value == null ? '利用できるLoRAを選んでください' : null,
-                ),
-                TextFormField(
+                )),
+                const SizedBox(height: Space.x24),
+                LabeledField(label: 'トリガーワード', child: TextFormField(
                   initialValue: _trigger,
                   maxLength: 400,
-                  decoration: const InputDecoration(labelText: 'トリガーワード'),
+                  decoration: const InputDecoration(label: FieldLabel('トリガーワード')),
                   onChanged: (value) => _trigger = value,
-                ),
+                )),
                 _strength(
                   'モデル強度',
                   _model,

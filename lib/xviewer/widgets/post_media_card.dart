@@ -3,6 +3,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+import '../../widgets/cover_parts.dart';
 import '../domain/models/feed_mode.dart';
 import '../domain/models/media_post.dart';
 import '../domain/models/post_image.dart';
@@ -31,32 +33,24 @@ class PostMediaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
+      duration: Motion.press,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Corner.x12),
         border: Border.all(
-          color: isSelected ? colorScheme.primary : Colors.transparent,
+          color: isSelected ? colorScheme.secondary : Colors.transparent,
           width: isSelected ? 2 : 0,
         ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: colorScheme.primary.withOpacity(0.18),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : null,
       ),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        margin: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
         child: Stack(
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
+                  child: ClipRRect(
+                  borderRadius: BorderRadius.circular(Corner.x12),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -67,8 +61,8 @@ class PostMediaCard extends StatelessWidget {
                         placeholder: (context, url) => const Center(
                           child: CircularProgressIndicator(),
                         ),
-                        errorWidget: (context, url, error) => const ColoredBox(
-                          color: Color(0xFFE5E7EB),
+                        errorWidget: (context, url, error) => ColoredBox(
+                          color: context.colors.surface,
                           child: Center(child: Icon(Icons.broken_image_outlined)),
                         ),
                       ),
@@ -80,9 +74,10 @@ class PostMediaCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                  ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                  padding: const EdgeInsets.symmetric(vertical: Space.x8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -92,15 +87,15 @@ class PostMediaCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: Space.x4),
                       Text(
                         '@${post.authorUsername}',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: Space.x8),
                       Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                        spacing: Space.x8,
+                        runSpacing: Space.x8,
                         children: [
                           _MetaChip(label: post.sourceType.shortLabel),
                           if ((post.reposterUsername ?? '').isNotEmpty)
@@ -113,18 +108,18 @@ class PostMediaCard extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  padding: EdgeInsets.zero,
                   child: Row(
                     children: [
                       Expanded(
-                        child: FilledButton.icon(
+                        child: OutlinedButton.icon(
                           onPressed: onSave,
                           icon: Icon(isSaved ? Icons.check : Icons.download_rounded),
                           label: Text(isSaved ? 'Saved' : 'Save'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
+                      const SizedBox(width: Space.x8),
+                      IconButton(
                         onPressed: onOpenPost,
                         icon: const Icon(Icons.open_in_new_rounded),
                         tooltip: 'Open original post',
@@ -139,31 +134,16 @@ class PostMediaCard extends StatelessWidget {
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: colorScheme.primary.withOpacity(0.18),
+                      color: colorScheme.secondary.withOpacity(0.18),
                     ),
                   ),
                 ),
               ),
             if (isSelected)
-              Positioned(
-                top: 10,
-                right: 10,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: Icon(
-                        Icons.check_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-                ),
+              const Positioned(
+                top: Space.x8,
+                right: Space.x8,
+                child: IgnorePointer(child: CoverCheck(selected: true)),
               ),
           ],
         ),
@@ -182,10 +162,10 @@ class _MetaChip extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Corner.full),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: Space.x8, vertical: Space.x4),
         child: Text(
           label,
           style: Theme.of(context).textTheme.labelSmall,

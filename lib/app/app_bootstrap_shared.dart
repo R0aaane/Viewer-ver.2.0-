@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'design_tokens.dart';
+
 void configureGlobalErrorHandling() {
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
@@ -14,14 +16,17 @@ void configureGlobalErrorHandling() {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
-        color: const Color(0xFF160F10),
+        color: AppColors.dark.bg,
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(Space.x24),
             child: Text(
               '画面の描画中にエラーが発生しました。\n${details.exceptionAsString()}',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white),
+              style: TextStyle(
+                color: AppColors.dark.text,
+                fontSize: TypeSize.x16,
+              ),
             ),
           ),
         ),

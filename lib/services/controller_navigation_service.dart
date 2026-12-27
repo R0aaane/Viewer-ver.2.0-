@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/design_tokens.dart';
+
 class ControllerBackIntent extends Intent {
   const ControllerBackIntent();
 }
@@ -505,33 +507,33 @@ class _ControllerNavigationShellState extends State<ControllerNavigationShell> {
               'Use d-pad, left stick, A/B, or arrow keys')
         : 'mapped: $latestMappedAction';
     final borderColor = waiting
-        ? scheme.outline.withValues(alpha: 0.35)
-        : (_latestWasControllerInput ? scheme.primary : scheme.tertiary);
+        ? scheme.outline
+        : (_latestWasControllerInput ? scheme.secondary : scheme.tertiary);
 
     return IgnorePointer(
       child: SafeArea(
         child: Align(
           alignment: Alignment.bottomRight,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(Space.x12),
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 140),
               opacity: waiting ? 0.72 : 1,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.78),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: borderColor, width: 1.2),
+                  color: Scrim.bg,
+                  borderRadius: BorderRadius.circular(Corner.x12),
+                  border: Border.all(color: borderColor, width: 1),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+                    horizontal: Space.x12,
+                    vertical: Space.x12,
                   ),
                   child: DefaultTextStyle(
                     style: Theme.of(
                       context,
-                    ).textTheme.bodySmall!.copyWith(color: Colors.white),
+                    ).textTheme.bodySmall!.copyWith(color: Scrim.text),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -542,12 +544,12 @@ class _ControllerNavigationShellState extends State<ControllerNavigationShell> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: Space.x4),
                         Text(
                           subtitle,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70),
+                          style: const TextStyle(color: Scrim.text),
                         ),
                       ],
                     ),
@@ -561,6 +563,18 @@ class _ControllerNavigationShellState extends State<ControllerNavigationShell> {
     );
   }
 
+  /// Closes the dialog, sheet or menu that has the focus. This shell sits above
+  /// the navigator, so the panel is found through the focus. Panels that must
+  /// stay open, such as a running import, are not dismissible and are left.
+  void _closeFocusedPanel() {
+    final focused = primaryFocus?.context;
+    if (focused == null) return;
+    final route = ModalRoute.of(focused);
+    if (route is PopupRoute && route.isCurrent && route.barrierDismissible) {
+      Navigator.of(focused).maybePop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Shortcuts.manager(
@@ -568,7 +582,7 @@ class _ControllerNavigationShellState extends State<ControllerNavigationShell> {
       child: Actions(
         actions: <Type, Action<Intent>>{
           ControllerBackIntent: CallbackAction<ControllerBackIntent>(
-            onInvoke: (intent) => Navigator.maybeOf(context)?.maybePop(),
+            onInvoke: (intent) => _closeFocusedPanel(),
           ),
         },
         child: Stack(

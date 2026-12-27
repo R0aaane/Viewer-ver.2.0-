@@ -12,7 +12,7 @@ enum _SortMode {
   bookmarkedFirst,
 }
 
-enum _MainPage { home, gallery, search, hitomiSearch }
+enum _MainPage { home, gallery, search, hitomiSearch, menu }
 
 enum _HomeMenuAction {
   localLibrary,

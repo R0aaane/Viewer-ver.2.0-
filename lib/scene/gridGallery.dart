@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:collection';
 
@@ -11,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app/design_tokens.dart';
 import '../app/app_content_mode.dart';
 import '../database/tag_service.dart';
 import '../models/folder.dart';
@@ -38,6 +40,7 @@ import 'tag_assign_after_import.dart';
 import '../repository/mediaRepository.dart';
 import '../repository/generated_media_repository.dart';
 import '../widgets/controller_focusable.dart';
+import '../widgets/cover_parts.dart';
 import '../widgets/gallery_tag_picker.dart';
 import '../widgets/hitomi_search_controls.dart';
 
@@ -56,7 +59,7 @@ import 'widgets/pdf_range_bookmarks.dart';
 import 'widgets/library_view_controls.dart';
 import 'widgets/library_media_card.dart';
 import 'widgets/library_inspector.dart';
-import 'widgets/reading_resume_card.dart';
+import '../widgets/design_parts.dart';
 
 part 'grid_gallery_models.dart';
 part 'gallery_grid_view.dart';
@@ -143,7 +146,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('画像生成を開けません: $error')));
+            errorSnackBar('画像生成を開けません: $error'));
       }
     } finally {
       if (mounted) setState(() => _startingLocalGeneration = false);
@@ -197,9 +200,9 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   int _visiblePrepareGeneration = 0;
   int _repositoryGeneration = 0;
   final List<Completer<void>> _mediaThumbWaiters = [];
-  static const int _mediaThumbMaxWidth = 160;
+  static const int _mediaThumbMaxWidth = 320;
   static const int _mediaThumbCacheMaxEntries = 240;
-  static const int _mediaThumbCacheMaxBytes = 32 * 1024 * 1024;
+  static const int _mediaThumbCacheMaxBytes = 64 * 1024 * 1024;
 
   static const int _pageSize = 20;
   static const int _detailedBrowseRowsPerPage = 5;
@@ -210,7 +213,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   int _gallerySearchPageIndex = 0;
 
   FolderTileMode _folderTileMode = FolderTileMode.labelOnly;
-  int _detailedBrowseCardColumns = 3;
+  int _detailedBrowseCardColumns = 2;
   MediaItem? _detailedBrowseSelectedItem;
 
   Set<String> _favorites = <String>{};
@@ -331,7 +334,8 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   String? _librarySelectionAnchor;
   bool _libraryListView = false;
   bool _libraryLargeCovers = false;
-  bool _libraryCropCovers = false;
+  bool _libraryCropCovers = true;
+  bool _librarySearchVisible = false;
   bool _selectMode = false;
   final Set<String> _selectedIds = <String>{};
 
@@ -432,7 +436,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   }
 
   Future<void> _openTagGalleryFromDrawer(String tagName) async {
-    _closeSidebar();
     _exitSelectMode();
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -532,7 +535,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
         if (!handled && mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(const SnackBar(content: Text('更新先を開けませんでした')));
+          ).showSnackBar(errorSnackBar('更新先を開けませんでした'));
         }
       }
     } catch (error, stackTrace) {
@@ -556,25 +559,25 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
     final theme = Theme.of(context);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.x24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Card(
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(context.cardPadding),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   indicator ??
-                      Icon(icon, size: 40, color: theme.colorScheme.primary),
-                  const SizedBox(height: 16),
+                      Icon(icon, size: IconSize.x24, color: theme.colorScheme.secondary),
+                  const SizedBox(height: Space.x16),
                   Text(
                     title,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium,
                   ),
                   if (message != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: Space.x8),
                     Text(
                       message,
                       textAlign: TextAlign.center,
@@ -582,7 +585,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                     ),
                   ],
                   if (actionLabel != null && onAction != null) ...[
-                    const SizedBox(height: 16),
+                    const SizedBox(height: Space.x16),
                     FilledButton(onPressed: onAction, child: Text(actionLabel)),
                     if (widget.repo.isRemoteMode && _initializationErrorMessage != null)
                       TextButton.icon(onPressed: _openLocalLibrary, icon: const Icon(Icons.folder_open),
@@ -616,7 +619,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             height: 32,
             child: CircularProgressIndicator(),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           SizedBox(
             width: 220,
             child: LinearProgressIndicator(
@@ -792,6 +795,9 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
           detailedColumns >= 1 &&
           detailedColumns <= 4) {
         _detailedBrowseCardColumns = detailedColumns;
+      } else if (mounted &&
+          MediaQuery.sizeOf(context).width >= Breakpoint.medium) {
+        _detailedBrowseCardColumns = 4;
       }
       await prefs.remove('prefs.detailedBrowseViewMode');
       if (widget.repo.isRemoteMode) {
@@ -1051,7 +1057,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('再スキャンに失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('再スキャンに失敗しました: $error'));
     } finally {
       if (mounted) {
         setState(() => _rescanning = false);
@@ -1067,8 +1073,8 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       onPressed: _rescanning ? null : _requestRescanFromTopBar,
       icon: _rescanning
           ? const SizedBox(
-              width: 18,
-              height: 18,
+              width: 20,
+              height: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.sync),
@@ -1313,7 +1319,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('ライブラリ整理に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('ライブラリ整理に失敗しました: $e'));
     }
   }
 
@@ -1494,7 +1500,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('名前の変更に失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('名前の変更に失敗しました: $error'));
     }
   }
 
@@ -1523,12 +1529,12 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('削除すると元に戻せません。'),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text(
                 item.displayName,
                 style: Theme.of(dialogContext).textTheme.titleMedium,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               Text(
                 item.id,
                 maxLines: 3,
@@ -1543,6 +1549,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
               child: const Text('キャンセル'),
             ),
             FilledButton(
+              style: dangerButtonStyle(context),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('削除'),
             ),
@@ -1586,7 +1593,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('削除すると元に戻せません。'),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text(summary),
             ],
           ),
@@ -1596,6 +1603,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
               child: const Text('キャンセル'),
             ),
             FilledButton(
+              style: dangerButtonStyle(context),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('削除'),
             ),
@@ -1672,7 +1680,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
     try {
       final deletedCount = await widget.repo.deleteItems(targets);
       if (deletedCount <= 0) {
-        messenger.showSnackBar(const SnackBar(content: Text('削除に失敗しました')));
+        messenger.showSnackBar(errorSnackBar('削除に失敗しました'));
         return;
       }
 
@@ -1719,7 +1727,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text('削除に失敗しました: $error')));
+      messenger.showSnackBar(errorSnackBar('削除に失敗しました: $error'));
     }
   }
 
@@ -1993,88 +2001,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
   bool get _canOpenGeneratedGallery =>
       Platform.isWindows || !widget.tagService.settings.isStandaloneMode;
 
-  PopupMenuButton<_HomeMenuAction> _buildHomeOverflowMenu() {
-    return PopupMenuButton<_HomeMenuAction>(
-      tooltip: 'メニュー',
-      icon: const Icon(Icons.more_vert),
-      onSelected: _onHomeMenuSelected,
-      itemBuilder: (context) => <PopupMenuEntry<_HomeMenuAction>>[
-        if (widget.repo.isRemoteMode)
-          PopupMenuItem(enabled: !_initializing, value: _HomeMenuAction.localLibrary, child: const Text('ローカルの画像・PDFを開く')),
-        if (_canOpenGeneratedGallery)
-          const PopupMenuItem(value: _HomeMenuAction.generatedGallery, child: Text('生成画像')),
-        if (Platform.isWindows)
-          const PopupMenuItem(value: _HomeMenuAction.localGeneratedGallery, child: Text('このPCの生成・送信状況')),
-        PopupMenuItem(
-          value: _HomeMenuAction.addFolder,
-          child: ListTile(
-            leading: Icon(_primaryAddActionIcon),
-            title: Text(_primaryAddActionLabel),
-          ),
-        ),
-        if (!_repoCapabilities.canImportToHost)
-          PopupMenuItem(
-            value: _HomeMenuAction.importToLibrary,
-            enabled: _repoCapabilities.canUpload,
-            child: ListTile(
-              leading: const Icon(Icons.archive_outlined),
-              title: Text(
-                _repoCapabilities.canUpload ? 'ライブラリへ取り込み' : 'ライブラリへ取り込み（未対応）',
-              ),
-            ),
-          ),
-        if (widget.repo.canImportFromUrl)
-          const PopupMenuItem(
-            value: _HomeMenuAction.importUrlToLibrary,
-            child: ListTile(
-              leading: Icon(Icons.download_for_offline_outlined),
-              title: Text('URLからライブラリへ取り込み'),
-            ),
-          ),
-        PopupMenuItem(
-          value: _HomeMenuAction.artistTagIndex,
-          enabled: _repoCapabilities.canRecursiveSearch,
-          child: ListTile(
-            leading: Icon(Icons.person),
-            title: Text(
-              _repoCapabilities.canRecursiveSearch
-                  ? 'アーティストタグ一覧'
-                  : 'アーティストタグ一覧（未対応）',
-            ),
-          ),
-        ),
-        const PopupMenuItem(
-          value: _HomeMenuAction.tagManagement,
-          child: ListTile(
-            leading: Icon(Icons.sell_outlined),
-            title: Text('タグ管理'),
-          ),
-        ),
-        const PopupMenuItem(
-          value: _HomeMenuAction.metadataSettings,
-          child: ListTile(
-            leading: Icon(Icons.settings_outlined),
-            title: Text('動作モード設定'),
-          ),
-        ),
-        const PopupMenuItem(
-          value: _HomeMenuAction.refreshFavorites,
-          child: ListTile(leading: Icon(Icons.star), title: Text('お気に入り更新')),
-        ),
-        PopupMenuItem(
-          value: _HomeMenuAction.openSearchGallery,
-          enabled: _repoCapabilities.canRecursiveSearch,
-          child: ListTile(
-            leading: Icon(Icons.view_agenda_outlined),
-            title: Text(
-              _repoCapabilities.canRecursiveSearch ? 'PDF一覧' : 'PDF一覧（未対応）',
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   PopupMenuButton<_GalleryMenuAction> _buildGalleryOverflowMenu() {
     return PopupMenuButton<_GalleryMenuAction>(
       tooltip: 'メニュー',
@@ -2171,66 +2097,88 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
     _setGallerySearchQuery('', enableSuggestions: false, syncController: true);
   }
 
+  static const _destinations = <(_MainPage, IconData, IconData, String)>[
+    (_MainPage.home, Icons.home_outlined, Icons.home, 'ホーム'),
+    (_MainPage.gallery, Icons.grid_view_outlined, Icons.grid_view, 'ギャラリー'),
+    (
+      _MainPage.search,
+      Icons.auto_stories_outlined,
+      Icons.auto_stories,
+      'PDF一覧',
+    ),
+    (
+      _MainPage.hitomiSearch,
+      Icons.manage_search_outlined,
+      Icons.manage_search,
+      '検索ページ',
+    ),
+    (_MainPage.menu, Icons.menu, Icons.menu, 'メニュー'),
+  ];
+
+  int get _destinationIndex =>
+      _destinations.indexWhere((entry) => entry.$1 == _page);
+
+  void _selectDestination(int index) {
+    _exitSelectMode();
+    final page = _destinations[index].$1;
+    if (page == _MainPage.search) {
+      unawaited(_openDetailedBrowsePage());
+    } else {
+      setState(() => _page = page);
+    }
+  }
+
   Widget? _buildCompactNavigation() {
-    if (_isWideLayout(context)) return null;
-    return NavigationBar(
-      selectedIndex: switch (_page) {
-        _MainPage.home => 0,
-        _MainPage.gallery => 1,
-        _MainPage.search => 2,
-        _MainPage.hitomiSearch => 3,
-      },
-      onDestinationSelected: (index) {
-        _exitSelectMode();
-        if (index == 2) {
-          unawaited(_openDetailedBrowsePage());
-        } else {
-          setState(
-            () => _page = [
-              _MainPage.home,
-              _MainPage.gallery,
-              _MainPage.search,
-              _MainPage.hitomiSearch,
-            ][index],
-          );
-        }
-      },
-      destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'ホーム'),
-        NavigationDestination(
-          icon: Icon(Icons.grid_view_outlined),
-          label: 'ライブラリ',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.auto_stories_outlined),
-          label: 'PDF一覧',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.manage_search_outlined),
-          label: '検索ページ',
-        ),
+    if (MediaQuery.sizeOf(context).width >= Breakpoint.medium) return null;
+    // Five labels share the width, so larger text would be cut off here.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: MediaQuery.sizeOf(context).width < 360
+          ? 0.85
+          : 1,
+      child: NavigationBar(
+      selectedIndex: _destinationIndex,
+      onDestinationSelected: _selectDestination,
+      destinations: [
+        for (final (_, icon, selectedIcon, label) in _destinations)
+          NavigationDestination(
+            icon: Icon(icon),
+            selectedIcon: Icon(selectedIcon),
+            label: label,
+          ),
       ],
+      ),
     );
   }
+
+  Widget _buildNavigationRail() => NavigationRail(
+    scrollable: true,
+    selectedIndex: _destinationIndex,
+    onDestinationSelected: _selectDestination,
+    destinations: [
+      for (final (_, icon, selectedIcon, label) in _destinations)
+        NavigationRailDestination(
+          icon: Icon(icon),
+          selectedIcon: Icon(selectedIcon),
+          label: Text(label),
+        ),
+    ],
+  );
 
   // --- UI: responsive sidebar (Windows/desktop friendly) ---
   static const double _kSidebarWidth = SceneSpace.sidebarWidth;
 
   bool _isWideLayout(BuildContext context) =>
-      MediaQuery.of(context).size.width >= 980;
-
-  void _closeSidebar() {
-    if (!_isWideLayout(context)) {
-      Navigator.pop(context);
-    }
-  }
+      MediaQuery.sizeOf(context).width >= Breakpoint.xlarge;
 
   Widget _withSidebar(BuildContext context, Widget body) {
     if (_page == _MainPage.gallery) body = _withLibraryInspector(body);
-    if (!_isWideLayout(context) || _sidebarCollapsed) return body;
+    if (MediaQuery.sizeOf(context).width < Breakpoint.medium) return body;
     return Row(
       children: [
-        SizedBox(width: _kSidebarWidth, child: _buildSidebarPanel()),
+        if (_isWideLayout(context) && !_sidebarCollapsed)
+          SizedBox(width: _kSidebarWidth, child: _buildSidebarPanel())
+        else
+          _buildNavigationRail(),
         const VerticalDivider(width: 1),
         Expanded(child: body),
       ],
@@ -2257,13 +2205,10 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
 
   Widget _sidebarSectionLabel(String text) => SceneSidebarSectionLabel(text);
 
-  Drawer _buildSidebar() =>
-      Drawer(child: SafeArea(child: _buildSidebarListView()));
-
   Widget _buildSidebarPanel() {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: scheme.surface,
+      color: scheme.surfaceContainerLow,
       child: SafeArea(child: _buildSidebarListView()),
     );
   }
@@ -2273,7 +2218,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       onRefresh: _handlePullToRefresh,
       child: ListView(
         physics: _refreshScrollPhysics,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: Space.x12, vertical: Space.x8),
         children: [
           _sidebarHeader(),
           ListTile(
@@ -2281,7 +2226,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             title: const Text('ホーム'),
             selected: _page == _MainPage.home,
             onTap: () {
-              _closeSidebar();
               _exitSelectMode();
               setState(() => _page = _MainPage.home);
             },
@@ -2291,7 +2235,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             title: const Text('ギャラリー'),
             selected: _page == _MainPage.gallery,
             onTap: () async {
-              _closeSidebar();
               if (_currentFolderRaw == null) {
                 _exitSelectMode();
                 setState(() => _page = _MainPage.home);
@@ -2302,11 +2245,10 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             },
           ),
           ListTile(
-            leading: const Icon(Icons.view_agenda_outlined),
+            leading: const Icon(Icons.auto_stories_outlined),
             title: const Text('PDF一覧'),
             selected: _page == _MainPage.search,
             onTap: () async {
-              _closeSidebar();
               _exitSelectMode();
               await _openDetailedBrowsePage();
             },
@@ -2316,7 +2258,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             title: const Text('検索ページ'),
             selected: _page == _MainPage.hitomiSearch,
             onTap: () {
-              _closeSidebar();
               _exitSelectMode();
               setState(() => _page = _MainPage.hitomiSearch);
             },
@@ -2326,7 +2267,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('画像生成'),
               onTap: () async {
-                _closeSidebar();
                 await _onHomeMenuSelected(_HomeMenuAction.generatedGallery);
               },
             ),
@@ -2334,12 +2274,20 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             leading: const Icon(Icons.travel_explore_outlined),
             title: const Text('XViewer'),
             onTap: () async {
-              _closeSidebar();
               await Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (context) => const XViewerPage(),
                 ),
               );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.menu),
+            title: const Text('メニュー'),
+            selected: _page == _MainPage.menu,
+            onTap: () {
+              _exitSelectMode();
+              setState(() => _page = _MainPage.menu);
             },
           ),
           const Divider(),
@@ -2355,7 +2303,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             ),
             subtitle: Text('${_foldersRaw.length} フォルダ'),
             onTap: () {
-              _closeSidebar();
               _openLibrarySettings();
             },
           ),
@@ -2363,7 +2310,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             leading: const Icon(Icons.settings_outlined),
             title: const Text('設定'),
             onTap: () {
-              _closeSidebar();
               _openLibrarySettings();
             },
           ),
@@ -2371,7 +2317,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
           _sidebarSectionLabel('作家タグ'),
           if (_loadingArtistTags)
             const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: Space.x16, vertical: Space.x8),
               child: LinearProgressIndicator(),
             )
           else
@@ -2381,7 +2327,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
               children: [
                 if (_artistTagMasters.isEmpty)
                   const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: EdgeInsets.symmetric(horizontal: Space.x16, vertical: Space.x12),
                     child: Text('作家タグがまだありません'),
                   )
                 else
@@ -2399,15 +2345,15 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             ),
           _sidebarSectionLabel('表示設定'),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: InputDecorator(
+            padding: const EdgeInsets.symmetric(horizontal: Space.x16, vertical: Space.x8),
+            child: LabeledField(label: '表示フィット', child: InputDecorator(
               decoration: const InputDecoration(
-                labelText: '表示フィット',
-                border: OutlineInputBorder(),
+                label: FieldLabel('表示フィット'),
                 isDense: true,
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<ReaderFitMode>(
+                  style: context.text.bodyLarge,
                   value: _fitMode,
                   isDense: true,
                   items: const [
@@ -2431,7 +2377,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                   },
                 ),
               ),
-            ),
+            )),
           ),
           SwitchListTile(
             title: const Text('見開き表示 (ON/OFF)'),
@@ -2450,7 +2396,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                   : '現在: ローカル DB モード',
             ),
             onTap: () async {
-              _closeSidebar();
               await _openMetadataSettings();
             },
           ),
@@ -2460,7 +2405,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
             leading: Icon(_primaryAddActionIcon),
             title: Text(_primaryAddActionLabel),
             onTap: () async {
-              _closeSidebar();
               await _addFolder();
             },
           ),
@@ -2469,20 +2413,19 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
               leading: const Icon(Icons.download_for_offline_outlined),
               title: const Text('URLからライブラリへ取り込み'),
               onTap: () async {
-                _closeSidebar();
                 await _importUrlToLibrary();
               },
             ),
           if (_foldersRaw.isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: const EdgeInsets.fromLTRB(Space.x16, 0, Space.x16, Space.x12),
               child: Text(
                 '登録フォルダがありません。上の「$_primaryAddActionLabel」から追加してください。',
               ),
             )
           else ...[
             const Padding(
-              padding: EdgeInsets.fromLTRB(16, 6, 16, 6),
+              padding: EdgeInsets.fromLTRB(Space.x16, Space.x8, Space.x16, Space.x8),
               child: Text('タップで切替 / ゴミ箱で削除'),
             ),
             for (final raw in _foldersRaw)
@@ -2503,10 +2446,9 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                     ),
                     if (raw == _currentFolderRaw)
                       const Padding(
-                        padding: EdgeInsets.only(left: 8),
+                        padding: EdgeInsets.only(left: Space.x8),
                         child: Chip(
                           label: Text('選択中'),
-                          visualDensity: VisualDensity.compact,
                         ),
                       ),
                   ],
@@ -2524,7 +2466,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                       tooltip: '名前を変更',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () async {
-                        _closeSidebar();
                         await _renameFolder(raw);
                       },
                     ),
@@ -2532,19 +2473,17 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                       tooltip: 'このフォルダを削除',
                       icon: const Icon(Icons.delete_outline),
                       onPressed: () async {
-                        _closeSidebar();
                         await _removeFolder(raw);
                       },
                     ),
                   ],
                 ),
                 onTap: () async {
-                  _closeSidebar();
                   await _switchFolder(raw);
                 },
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: const EdgeInsets.fromLTRB(Space.x16, 0, Space.x16, Space.x16),
               child: Text(
                 '登録フォルダと選択中フォルダは別管理です。必要に応じて切り替えてください。',
                 style: Theme.of(context).textTheme.bodySmall,
@@ -2562,7 +2501,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       context: context,
       builder: (dialogContext) => Dialog(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 640),
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
           child: StatefulBuilder(
             builder: (context, setDialogState) => Padding(
               padding: const EdgeInsets.all(SceneSpace.x6),
@@ -2587,9 +2526,11 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                   const SizedBox(height: SceneSpace.x4),
                   Text('閲覧', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: SceneSpace.x2),
-                  DropdownButtonFormField<ReaderFitMode>(
+                  LabeledField(label: '表示フィット', child: DropdownButtonFormField<ReaderFitMode>(
+                    isExpanded: true,
+                    style: context.text.bodyLarge,
                     value: _fitMode,
-                    decoration: const InputDecoration(labelText: '表示フィット'),
+                    decoration: const InputDecoration(label: FieldLabel('表示フィット')),
                     items: const [
                       DropdownMenuItem(value: ReaderFitMode.vertical, child: Text('縦フィット')),
                       DropdownMenuItem(value: ReaderFitMode.horizontal, child: Text('横フィット')),
@@ -2601,7 +2542,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                       setDialogState(() {});
                       await _saveFitMode(value);
                     },
-                  ),
+                  )),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('見開き表示'),
@@ -2669,16 +2610,16 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                           await _openMetadataSettings();
                           setDialogState(() {});
                         },
-                        icon: const Icon(Icons.tune_outlined, size: 18),
+                        icon: const Icon(Icons.tune_outlined, size: IconSize.x20),
                         label: const Text('メタデータ設定'),
                       ),
                       if (widget.repo.canImportFromUrl)
-                        FilledButton.icon(
+                        OutlinedButton.icon(
                           onPressed: () async {
                             await _importUrlToLibrary();
                             setDialogState(() {});
                           },
-                          icon: const Icon(Icons.download_outlined, size: 18),
+                          icon: const Icon(Icons.download_outlined, size: IconSize.x20),
                           label: const Text('URLから取り込み'),
                         ),
                     ],
@@ -2692,6 +2633,188 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
     );
   }
 
+  PreferredSizeWidget _buildHomeAppBar() {
+    final bar = AppBar(
+      title: const Text('ホーム'),
+      actions: _appendTopBarRescanAction([
+        _buildLibrarySearchButton(),
+        if (widget.repo.canImportFromUrl)
+          IconButton(
+            tooltip: 'URLからライブラリへ取り込み',
+            onPressed: () => unawaited(_importUrlToLibrary()),
+            icon: const Icon(Icons.download_outlined),
+          ),
+      ]),
+    );
+    // The cover at the top of the home screen continues up into the bar.
+    return _homeResumeCard == null
+        ? bar
+        : PreferredSize(
+            preferredSize: bar.preferredSize,
+            child: ReaderTheme(child: bar),
+          );
+  }
+
+  /// Everything that is not one of the other tabs.
+  Widget _buildMenuBody() {
+    void open(_HomeMenuAction action) => unawaited(_onHomeMenuSelected(action));
+    final counts = _homeAllItemsByShelfKind;
+    final searchable = _repoCapabilities.canRecursiveSearch;
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: context.pageInsets(constraints.maxWidth),
+        children: [
+          MenuTiles(
+            children: [
+              if (widget.repo.canImportFromUrl)
+                MenuTile(
+                  icon: Icons.download_outlined,
+                  label: 'URL取り込み',
+                  onTap: () => open(_HomeMenuAction.importUrlToLibrary),
+                ),
+              if (Platform.isWindows)
+                MenuTile(
+                  icon: Icons.auto_awesome_outlined,
+                  label: _startingLocalGeneration ? '生成環境を準備中…' : '画像生成',
+                  onTap: _startingLocalGeneration
+                      ? null
+                      : () => open(_HomeMenuAction.localGeneratedGallery),
+                ),
+              if (_canOpenGeneratedGallery)
+                MenuTile(
+                  icon: Icons.collections_outlined,
+                  label: '生成画像',
+                  onTap: () => open(_HomeMenuAction.generatedGallery),
+                ),
+              MenuTile(
+                icon: Icons.sell_outlined,
+                label: 'タグ管理',
+                onTap: () => open(_HomeMenuAction.tagManagement),
+              ),
+              MenuTile(
+                icon: Icons.person_outline,
+                label: 'アーティストタグ一覧',
+                onTap: searchable
+                    ? () => open(_HomeMenuAction.artistTagIndex)
+                    : null,
+              ),
+              MenuTile(
+                icon: Icons.travel_explore_outlined,
+                label: 'XViewer',
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const XViewerPage()),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.x24),
+          const SectionTitle('フォルダ'),
+          RowGroup(
+            children: [
+              for (final raw in _foldersRaw)
+                MenuRow(
+                  icon: raw == _currentFolderRaw
+                      ? Icons.folder
+                      : Icons.folder_outlined,
+                  title: _folderLabel(raw),
+                  subtitle: raw == _currentFolderRaw ? '表示中' : raw,
+                  trailing: PopupMenuButton<VoidCallback>(
+                    tooltip: 'フォルダの操作',
+                    icon: const Icon(Icons.more_horiz),
+                    onSelected: (action) => action(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: () => unawaited(_renameFolder(raw)),
+                        child: const Text('名前を変更'),
+                      ),
+                      PopupMenuItem(
+                        value: () => unawaited(_removeFolder(raw)),
+                        child: const Text('このフォルダを削除'),
+                      ),
+                    ],
+                  ),
+                  onTap: () {
+                    setState(() => _page = _MainPage.gallery);
+                    unawaited(_switchFolder(raw));
+                  },
+                ),
+              MenuRow(
+                icon: _primaryAddActionIcon,
+                title: _primaryAddActionLabel,
+                onTap: () => open(_HomeMenuAction.addFolder),
+              ),
+              if (widget.repo.isRemoteMode)
+                MenuRow(
+                  icon: Icons.folder_open_outlined,
+                  title: 'ローカルの画像・PDFを開く',
+                  onTap: _initializing
+                      ? null
+                      : () => open(_HomeMenuAction.localLibrary),
+                ),
+              if (!_repoCapabilities.canImportToHost)
+                MenuRow(
+                  icon: Icons.archive_outlined,
+                  title: 'ライブラリへ取り込み',
+                  subtitle: _repoCapabilities.canUpload ? null : '今の動作モードでは使えません',
+                  onTap: _repoCapabilities.canUpload
+                      ? () => open(_HomeMenuAction.importToLibrary)
+                      : null,
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.x24),
+          const SectionTitle('ライブラリ'),
+          Wrap(
+            spacing: Space.x32,
+            runSpacing: Space.x12,
+            children: [
+              for (final (label, value) in [
+                ('ドキュメント', counts[_HomeShelfKind.recentAdded]?.length ?? 0),
+                ('未読', counts[_HomeShelfKind.unread]?.length ?? 0),
+                ('お気に入り', counts[_HomeShelfKind.favorites]?.length ?? 0),
+                ('登録フォルダ', _foldersRaw.length),
+              ])
+                MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: context.text.bodySmall),
+                      Text('$value', style: context.text.titleLarge),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.x24),
+          const SectionTitle('設定と更新'),
+          RowGroup(
+            children: [
+              MenuRow(
+                icon: Icons.settings_outlined,
+                title: '設定',
+                subtitle: '表示フィット、見開き表示、フォルダ',
+                onTap: () => unawaited(_openLibrarySettings()),
+              ),
+              MenuRow(
+                icon: Icons.settings_ethernet,
+                title: '動作モード設定',
+                subtitle: widget.tagService.isRemoteMode
+                    ? 'リモート API モード'
+                    : 'ローカル DB モード',
+                onTap: () => open(_HomeMenuAction.metadataSettings),
+              ),
+              MenuRow(
+                icon: Icons.star_outline,
+                title: 'お気に入り更新',
+                onTap: () => open(_HomeMenuAction.refreshFavorites),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_page == _MainPage.home) {
@@ -2700,12 +2823,8 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
         debugLabel: 'gallery-home',
         autofocusFirstFocusable: true,
         child: Scaffold(
-          drawer: _isWideLayout(context) ? null : _buildSidebar(),
           bottomNavigationBar: _buildCompactNavigation(),
-          appBar: AppBar(
-            title: const Text('ホーム'),
-            actions: _appendTopBarRescanAction([_buildHomeOverflowMenu()]),
-          ),
+          appBar: _buildHomeAppBar(),
           body: _wrapBodyWithUrlImportQueue(
             _withSidebar(
               context,
@@ -2722,7 +2841,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
         debugLabel: 'gallery-search',
         autofocusFirstFocusable: true,
         child: Scaffold(
-          drawer: _isWideLayout(context) ? null : _buildSidebar(),
           bottomNavigationBar: _buildCompactNavigation(),
           appBar: AppBar(
             title: const Text('PDF一覧'),
@@ -2738,13 +2856,30 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
       );
     }
 
+    if (_page == _MainPage.menu) {
+      return ControllerNavigationRegion(
+        key: const ValueKey<String>('gallery-menu'),
+        debugLabel: 'gallery-menu',
+        autofocusFirstFocusable: true,
+        child: Scaffold(
+          bottomNavigationBar: _buildCompactNavigation(),
+          appBar: AppBar(
+            title: const Text('メニュー'),
+            actions: _appendTopBarRescanAction(const []),
+          ),
+          body: _wrapBodyWithUrlImportQueue(
+            _withSidebar(context, _buildMenuBody()),
+          ),
+        ),
+      );
+    }
+
     if (_page == _MainPage.hitomiSearch) {
       return ControllerNavigationRegion(
         key: const ValueKey<String>('hitomi-search'),
         debugLabel: 'hitomi-search',
         autofocusFirstFocusable: true,
         child: Scaffold(
-          drawer: _isWideLayout(context) ? null : _buildSidebar(),
           bottomNavigationBar: _buildCompactNavigation(),
           appBar: AppBar(
             title: const Text('検索ページ'),
@@ -2786,7 +2921,6 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                 seriesFilterChips.isNotEmpty;
 
             return Scaffold(
-              drawer: _isWideLayout(context) ? null : _buildSidebar(),
               bottomNavigationBar: _buildCompactNavigation(),
               appBar: AppBar(
                 leading: _canGoUp
@@ -2825,24 +2959,21 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    8,
-                                    12,
-                                    8,
-                                  ),
-                                  child: SizedBox(
-                                    height: 48,
+                                if (_librarySearchVisible ||
+                                    _query.trim().isNotEmpty)
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: context.pageMargin,
+                                      vertical: Space.x8,
+                                    ),
                                     child: _buildGallerySearchField(),
                                   ),
-                                ),
                                 if (_query.trim().isNotEmpty)
                                   SizedBox(
                                     height: 48,
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
+                                        horizontal: Space.x16,
                                       ),
                                       child: LibraryQueryChips(
                                         query: _query,
@@ -2861,62 +2992,37 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                                 if (showSeriesFilterRow)
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                      12,
+                                      Space.x12,
                                       0,
-                                      12,
-                                      8,
+                                      Space.x12,
+                                      Space.x8,
                                     ),
                                     child: _buildGallerySeriesFilterRow(
                                       seriesFilterChips,
                                     ),
                                   ),
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: context.pageMargin,
+                                    vertical: Space.x8,
                                   ),
-                                  child: SizedBox(
-                                    height: 48,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: minTarget,
+                                    ),
                                     child: Row(
                                       children: [
-                                        if (MediaQuery.sizeOf(context).width >=
-                                            600) ...[
-                                          const Text('並び順'),
-                                          const SizedBox(width: 8),
-                                        ],
-                                        DropdownButton<_SortMode>(
-                                          value: _sortMode,
-                                          items: const [
-                                            DropdownMenuItem(
-                                              value: _SortMode.name,
-                                              child: Text('名前'),
+                                        Expanded(
+                                          child: ChipRow(
+                                            children: _sortChips(
+                                              selected: _sortMode,
+                                              onSelected: (mode) => setState(
+                                                () => _sortMode = mode,
+                                              ),
                                             ),
-                                            DropdownMenuItem(
-                                              value: _SortMode.updatedAt,
-                                              child: Text('更新日'),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: _SortMode.addedAt,
-                                              child: Text('追加日'),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: _SortMode.unreadFirst,
-                                              child: Text('未読'),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: _SortMode.readFirst,
-                                              child: Text('既読'),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: _SortMode.bookmarkedFirst,
-                                              child: Text('しおり'),
-                                            ),
-                                          ],
-                                          onChanged: (value) {
-                                            if (value == null) return;
-                                            setState(() => _sortMode = value);
-                                          },
+                                          ),
                                         ),
-                                        const Spacer(),
+                                        const SizedBox(width: Space.x8),
                                         LibraryViewControls(
                                           listView: _libraryListView,
                                           largeCovers: _libraryLargeCovers,
@@ -2943,10 +3049,10 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                                             )
                                           else
                                             const Text('...'),
-                                          const SizedBox(width: 8),
+                                          const SizedBox(width: Space.x8),
                                           const SizedBox(
-                                            width: 18,
-                                            height: 18,
+                                            width: 20,
+                                            height: 20,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
                                             ),
@@ -2958,6 +3064,7 @@ class _GalleryGridPageState extends State<GalleryGridPage> {
                                 ),
                                 const TabBar(
                                   isScrollable: true,
+                                  tabAlignment: TabAlignment.start,
                                   tabs: [
                                     Tab(text: 'すべて'),
                                     Tab(text: 'タグなし'),

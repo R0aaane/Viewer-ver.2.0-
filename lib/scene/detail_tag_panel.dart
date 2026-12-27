@@ -300,7 +300,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('タグ追加に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('タグ追加に失敗しました: $e'));
     }
   }
 
@@ -335,7 +335,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('タグ追加に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('タグ追加に失敗しました: $e'));
     }
   }
 
@@ -348,7 +348,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('タグ削除に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('タグ削除に失敗しました: $e'));
     }
   }
 
@@ -385,7 +385,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
   }
 
   Color _categoryColor(TagCategory category) {
-    return _tagController.categoryColor(category);
+    return context.colors.tag(category);
   }
 
   List<TagWithId> _sortTagWithIdList(Iterable<TagWithId> source) {
@@ -589,14 +589,6 @@ extension _DetailTagPanel on _ImageDetailPageState {
     });
   }
 
-  List<TagWithId> get _masterTags =>
-      _masterTagsByCategory[_tagController.selectedCategory] ??
-      const <TagWithId>[];
-
-  Future<void> _addExistingMasterTag(TagWithId tag) {
-    return _addSuggestedTag(tag.tag);
-  }
-
   Widget _buildAssignedTagsSection() {
     final grouped = _groupAssignedTags();
     final filteredCount = grouped.values.fold<int>(
@@ -605,7 +597,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
     );
 
     return _buildTagSectionCard(
-      title: '付与済みタグ',
+      title: 'タグ',
       subtitle: filteredCount == _tags.length
           ? '${_tags.length}件'
           : '$filteredCount / ${_tags.length}件',
@@ -614,38 +606,33 @@ extension _DetailTagPanel on _ImageDetailPageState {
           setState(() => _tagEditMode = !_tagEditMode);
         },
         icon: Icon(_tagEditMode ? Icons.check : Icons.edit_outlined),
-        label: Text(_tagEditMode ? '編集を閉じる' : '編集する'),
+        label: Text(_tagEditMode ? '編集を閉じる' : '追加・編集'),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildTagSearchField(
-            controller: _tagController.assignedFilterCtrl,
-            hintText: '付与済みタグを探す',
-            onChanged: (_) => setState(() {}),
-          ),
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text(
-              'タグをタップすると検索結果を開きます。',
-              style: TextStyle(color: Colors.white70, fontSize: 12),
+          // Only long lists need a search of their own.
+          if (_tagEditMode || _tags.length > 12)
+            _buildTagSearchField(
+              controller: _tagController.assignedFilterCtrl,
+              hintText: '付与済みタグを探す',
+              onChanged: (_) => setState(() {}),
             ),
-          ),
           if (_tagEditMode) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             _buildTagEditToolbar(),
           ],
           if (_tagsLoading) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             const LinearProgressIndicator(),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x12),
           if (filteredCount == 0 && !_tagsLoading)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(vertical: Space.x8),
               child: Text(
                 _tags.isEmpty ? 'まだタグは付いていません。' : '検索条件に一致する付与済みタグはありません。',
-                style: const TextStyle(color: Colors.white70),
+                style: TextStyle(color: context.colors.textSub),
               ),
             )
           else
@@ -654,7 +641,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
                 for (final category in _orderedTagCategories)
                   if ((grouped[category] ?? const <TagWithId>[]).isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.only(bottom: Space.x12),
                       child: _buildAssignedCategorySection(
                         category: category,
                         tags: grouped[category]!,
@@ -668,11 +655,12 @@ extension _DetailTagPanel on _ImageDetailPageState {
   }
 
   Widget _buildTagEditToolbar() {
-    final categoryField = DropdownButtonFormField<TagCategory>(
+    final categoryField = LabeledField(label: '追加カテゴリ', child: DropdownButtonFormField<TagCategory>(
+      isExpanded: true,
+      style: context.text.bodyLarge,
       initialValue: _tagController.selectedCategory,
       decoration: const InputDecoration(
-        labelText: '追加カテゴリ',
-        border: OutlineInputBorder(),
+        label: FieldLabel('追加カテゴリ'),
         isDense: true,
       ),
       items: _orderedTagCategories
@@ -689,13 +677,13 @@ extension _DetailTagPanel on _ImageDetailPageState {
         }
         setState(() => _tagController.selectedCategory = value);
       },
-    );
+    ));
     final inputField = TextField(
       controller: _tagController.tagCtrl,
       decoration: const InputDecoration(
+        label: FieldLabel('タグ名'),
         hintText: 'タグ名を入力 / 空白は不可',
         isDense: true,
-        border: OutlineInputBorder(),
       ),
       onSubmitted: (_) => _addTagFromUi(),
     );
@@ -707,9 +695,9 @@ extension _DetailTagPanel on _ImageDetailPageState {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 720;
+        final narrow = constraints.maxWidth < Breakpoint.medium;
         final layoutToggle = Wrap(
-          spacing: 8,
+          spacing: Space.x8,
           children: [
             ChoiceChip(
               label: const Text('チップ'),
@@ -733,29 +721,30 @@ extension _DetailTagPanel on _ImageDetailPageState {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               categoryField,
-              const SizedBox(height: 10),
+              const SizedBox(height: Space.x12),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Expanded(child: inputField),
-                  const SizedBox(width: 8),
+                  Expanded(child: LabeledField(label: 'タグ名', child: inputField)),
+                  const SizedBox(width: Space.x8),
                   addButton,
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: Space.x12),
               layoutToggle,
             ],
           );
         }
 
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             SizedBox(width: 190, child: categoryField),
-            const SizedBox(width: 10),
-            Expanded(child: inputField),
-            const SizedBox(width: 10),
+            const SizedBox(width: Space.x12),
+            Expanded(child: LabeledField(label: 'タグ名', child: inputField)),
+            const SizedBox(width: Space.x12),
             addButton,
-            const SizedBox(width: 12),
+            const SizedBox(width: Space.x12),
             Flexible(child: layoutToggle),
           ],
         );
@@ -785,8 +774,8 @@ extension _DetailTagPanel on _ImageDetailPageState {
               ],
             )
           : Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: Space.x8,
+              runSpacing: Space.x8,
               children: [for (final entry in tags) _buildAssignedChip(entry)],
             ),
     );
@@ -796,15 +785,15 @@ extension _DetailTagPanel on _ImageDetailPageState {
     return InputChip(
       label: Text(
         '#${entry.tag.name}',
-        style: const TextStyle(color: Colors.white),
+        style: TextStyle(color: context.colors.text),
       ),
       avatar: Icon(
         _categoryIcon(entry.tag.category),
-        size: 16,
+        size: IconSize.x16,
         color: _categoryColor(entry.tag.category),
       ),
-      backgroundColor: _ImageDetailPageState._uiChip,
-      deleteIconColor: Colors.white70,
+      backgroundColor: context.colors.raised,
+      deleteIconColor: context.colors.textSub,
       onPressed: () => _openAssignedTagResults(entry.tag),
       onDeleted: _tagEditMode ? () => _removeTagFromUi(entry) : null,
     );
@@ -813,28 +802,27 @@ extension _DetailTagPanel on _ImageDetailPageState {
   Widget _buildAssignedListTile(TagWithId entry, {required bool showDivider}) {
     final usageCount = _tagUsageCount(entry.tag);
     final tile = ListTile(
-      dense: true,
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
-        radius: 15,
+        radius: 16,
         backgroundColor: _categoryColor(
           entry.tag.category,
         ).withValues(alpha: 0.18),
         child: Icon(
           _categoryIcon(entry.tag.category),
-          size: 16,
+          size: IconSize.x16,
           color: _categoryColor(entry.tag.category),
         ),
       ),
       title: Text(
         '#${entry.tag.name}',
-        style: const TextStyle(color: Colors.white),
+        style: TextStyle(color: context.colors.text),
       ),
       subtitle: Text(
         usageCount > 0
             ? '${_categoryLongLabel(entry.tag.category)} · $usageCount件'
             : _categoryLongLabel(entry.tag.category),
-        style: const TextStyle(color: Colors.white70),
+        style: TextStyle(color: context.colors.textSub),
       ),
       onTap: () => _openAssignedTagResults(entry.tag),
       trailing: _tagEditMode
@@ -851,7 +839,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
     return Column(
       children: [
         tile,
-        Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+        Divider(color: context.colors.divider, height: 1),
       ],
     );
   }
@@ -869,7 +857,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
       title: '候補タグ',
       subtitle: _masterLoading ? '読み込み中...' : '$allCount件',
       trailing: Wrap(
-        spacing: 8,
+        spacing: Space.x8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (_tagUsageLoading)
@@ -902,7 +890,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
                 _scheduleMasterTagReload(value);
               },
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             TabBar(
               controller: _candidateTabController,
               isScrollable: true,
@@ -913,7 +901,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
                 Tab(text: 'すべて $allCount'),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             Expanded(
               child: TabBarView(
                 controller: _candidateTabController,
@@ -942,7 +930,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
       return Center(
         child: Text(
           _masterLoading ? '候補を読み込み中です...' : '表示できる候補タグはありません。',
-          style: const TextStyle(color: Colors.white70),
+          style: TextStyle(color: context.colors.textSub),
         ),
       );
     }
@@ -952,14 +940,14 @@ extension _DetailTagPanel on _ImageDetailPageState {
       thumbVisibility: true,
       child: SingleChildScrollView(
         controller: scrollController,
-        padding: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.only(right: Space.x8),
         child: Column(
           children: [
             for (final category in _orderedTagCategories)
               if ((grouped[category] ?? const <_TagSuggestionEntry>[])
                   .isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.only(bottom: Space.x12),
                   child: _buildSuggestionCategorySection(
                     tab: tab,
                     category: category,
@@ -1014,14 +1002,14 @@ extension _DetailTagPanel on _ImageDetailPageState {
             )
           else
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: Space.x8,
+              runSpacing: Space.x8,
               children: [
                 for (final entry in visibleEntries) _buildSuggestionChip(entry),
               ],
             ),
           if (entries.length > visibleEntries.length) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: Space.x12),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -1043,7 +1031,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
     return ActionChip(
       avatar: Icon(
         entry.isRecent ? Icons.history : Icons.add_circle_outline,
-        size: 16,
+        size: IconSize.x16,
         color: _categoryColor(entry.tag.category),
       ),
       label: Text(
@@ -1065,28 +1053,27 @@ extension _DetailTagPanel on _ImageDetailPageState {
       if (entry.isRecent) '最近使った',
     ];
     final tile = ListTile(
-      dense: true,
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
-        radius: 15,
+        radius: 16,
         backgroundColor: _categoryColor(
           entry.tag.category,
         ).withValues(alpha: 0.18),
         child: Icon(
           _categoryIcon(entry.tag.category),
-          size: 16,
+          size: IconSize.x16,
           color: _categoryColor(entry.tag.category),
         ),
       ),
       title: Text(
         '#${entry.tag.name}',
-        style: const TextStyle(color: Colors.white),
+        style: TextStyle(color: context.colors.text),
       ),
       subtitle: Text(
         subtitleParts.join(' · '),
-        style: const TextStyle(color: Colors.white70),
+        style: TextStyle(color: context.colors.textSub),
       ),
-      trailing: FilledButton.tonalIcon(
+      trailing: OutlinedButton.icon(
         onPressed: () => _addSuggestedTag(entry.tag),
         icon: const Icon(Icons.add),
         label: const Text('追加'),
@@ -1098,7 +1085,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
     return Column(
       children: [
         tile,
-        Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+        Divider(color: context.colors.divider, height: 1),
       ],
     );
   }
@@ -1109,7 +1096,6 @@ extension _DetailTagPanel on _ImageDetailPageState {
     required ValueChanged<String> onChanged,
   }) {
     return SizedBox(
-      height: 44,
       child: SceneSearchField(
         controller: controller,
         hintText: hintText,
@@ -1128,14 +1114,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
     required Widget child,
     Widget? trailing,
   }) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LayoutBuilder(
@@ -1143,8 +1122,8 @@ extension _DetailTagPanel on _ImageDetailPageState {
               final heading = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 4),
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: Space.x4),
                   Text(
                     subtitle,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1165,17 +1144,16 @@ extension _DetailTagPanel on _ImageDetailPageState {
                 children: [
                   Expanded(child: heading),
                   if (trailing != null) ...[
-                    const SizedBox(width: 12),
+                    const SizedBox(width: Space.x12),
                     trailing,
                   ],
                 ],
               );
             },
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: Space.x16),
           child,
         ],
-      ),
     );
   }
 
@@ -1189,44 +1167,44 @@ extension _DetailTagPanel on _ImageDetailPageState {
     final color = _categoryColor(category);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.02),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(Corner.x12),
+        border: Border.all(color: context.colors.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(Corner.x12)),
             onTap: onToggle,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              padding: const EdgeInsets.fromLTRB(Space.x16, Space.x12, Space.x16, Space.x12),
               child: Row(
                 children: [
-                  Icon(_categoryIcon(category), color: color, size: 18),
-                  const SizedBox(width: 8),
+                  Icon(_categoryIcon(category), color: color, size: IconSize.x20),
+                  const SizedBox(width: Space.x8),
                   Text(
                     _categoryLongLabel(category),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+                    style: TextStyle(
+                      color: context.colors.text,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x8),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: Space.x8,
+                      vertical: Space.x4,
                     ),
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(Corner.full),
                     ),
                     child: Text(
                       '$count',
                       style: TextStyle(
                         color: color,
-                        fontSize: 11,
+                        fontSize: TypeSize.x14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1234,7 +1212,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
                   const Spacer(),
                   Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
-                    color: Colors.white70,
+                    color: context.colors.textSub,
                   ),
                 ],
               ),
@@ -1242,7 +1220,7 @@ extension _DetailTagPanel on _ImageDetailPageState {
           ),
           if (expanded)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              padding: const EdgeInsets.fromLTRB(Space.x16, 0, Space.x16, Space.x16),
               child: child,
             ),
         ],

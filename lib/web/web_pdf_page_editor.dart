@@ -2,7 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../models/pdf_page_edit.dart';
+import '../widgets/design_parts.dart';
 
 class WebPdfPageEditor extends StatefulWidget {
   final PdfPageEditorClient client;
@@ -207,7 +209,7 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
                       .toList(),
                 ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: Space.x8),
                 child: FilledButton.icon(
                   onPressed: _busy || !_dirty || _pages.isEmpty ? null : _save,
                   icon: const Icon(Icons.save),
@@ -220,22 +222,22 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
             children: [
               if (_busy) const LinearProgressIndicator(),
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(Space.x12),
                 child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
+                  spacing: Space.x12,
+                  runSpacing: Space.x8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('残り ${_pages.length} / 元 $_originalCount ページ'),
                     const Text('ドラッグまたは上下ボタンで並べ替え'),
                     SizedBox(
                       width: 150,
-                      child: TextField(
+                      child: LabeledField(label: '元のページ番号へ移動', child: TextField(
                         controller: _jump,
                         enabled: !_busy,
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
-                          labelText: '元のページ番号へ移動',
+                          label: FieldLabel('元のページ番号へ移動'),
                           isDense: true,
                         ),
                         onSubmitted: (value) {
@@ -248,12 +250,12 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
                                 0,
                                 _scroll.position.maxScrollExtent,
                               ),
-                              duration: const Duration(milliseconds: 200),
+                              duration: Motion.open,
                               curve: Curves.easeOut,
                             );
                           }
                         },
-                      ),
+                      )),
                     ),
                     TextButton(
                       onPressed: _busy || !_dirty
@@ -271,7 +273,7 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
               ),
               if (_error != null)
                 Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(Space.x12),
                   child: Column(
                     children: [
                       Text(
@@ -311,7 +313,7 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
                     return Card(
                       key: ValueKey(page.originalPage),
                       child: Padding(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.all(Space.x8),
                         child: Row(
                           children: [
                             SizedBox(
@@ -340,7 +342,7 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
                                 },
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: Space.x8),
                             Expanded(
                               child: Text(
                                 '${index + 1}ページ目\n元: ${page.originalPage}ページ\n回転: ${page.rotation}°',
@@ -355,7 +357,6 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
                               child: IconButtonTheme(
                                 data: const IconButtonThemeData(
                                   style: ButtonStyle(
-                                    visualDensity: VisualDensity.compact,
                                   ),
                                 ),
                                 child: Wrap(
@@ -398,7 +399,7 @@ class _WebPdfPageEditorState extends State<WebPdfPageEditor> {
                                       index: index,
                                       enabled: !_busy,
                                       child: const Padding(
-                                        padding: EdgeInsets.all(8),
+                                        padding: EdgeInsets.all(Space.x8),
                                         child: Icon(Icons.drag_handle),
                                       ),
                                     ),

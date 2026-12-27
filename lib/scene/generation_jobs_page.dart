@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/generated_media_repository.dart';
 import 'generation_comparison_page.dart';
+import '../widgets/design_parts.dart';
 
 const _states = {
   'queued': '待機中',
@@ -212,18 +214,16 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
       await saveDraft();
       if (!mounted) return;
       if (scroll.hasClients) {
-        unawaited(scroll.animateTo(0, duration: const Duration(milliseconds: 250),
+        unawaited(scroll.animateTo(0, duration: Motion.move,
             curve: Curves.easeOut));
       }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('生成条件を入力欄に復元しました')),
       );
     } catch (exception) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(exception is StateError
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(errorSnackBar(exception is StateError
             ? '生成条件を復元できません。プリセットやモデルが変更されたか、ホストの更新が必要です。'
-            : message(exception)),
-      ));
+            : message(exception)));
     } finally {
       if (mounted) setState(() => busy = restoring = false);
     }
@@ -429,8 +429,7 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
     try {
       await widget.reconnect!();
       await refresh();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('ComfyUIに接続しました。送信済みジョブは履歴を確認して復旧します。失敗したジョブは生成内容を確認して再度生成してください。')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(errorSnackBar('ComfyUIに接続しました。送信済みジョブは履歴を確認して復旧します。失敗したジョブは生成内容を確認して再度生成してください。'));
     } catch (error) {
       if (mounted) setState(() => actionError = '再接続できません: $error');
     } finally {
@@ -489,10 +488,16 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
           ? null
           : SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                // As wide as the form above it.
+                padding: EdgeInsets.fromLTRB(
+                  max(0.0, (MediaQuery.sizeOf(context).width - 960) / 2) + context.pageMargin,
+                  Space.x8,
+                  max(0.0, (MediaQuery.sizeOf(context).width - 960) / 2) + context.pageMargin,
+                  Space.x12,
+                ),
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 52),
+                    minimumSize: const Size(double.infinity, minTarget),
                   ),
                   icon: const Icon(Icons.auto_awesome),
                   onPressed: busy ? null : submit,
@@ -514,11 +519,11 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
           constraints: const BoxConstraints(maxWidth: 960),
           child: ListView(
             controller: scroll,
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(context.pageMargin),
             children: [
               Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: EdgeInsets.all(context.cardPadding),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -526,7 +531,7 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                         '描きたいイメージを画像に',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: Space.x8),
                       const Text(
                         'プリセットを選び、描きたい内容を入力して「生成する」を押してください。進み具合と完成した画像は下の生成履歴で確認できます。',
                       ),
@@ -534,15 +539,15 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.x16),
               if (widget.reconnect != null)
-                Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: OutlinedButton.icon(
+                Padding(padding: const EdgeInsets.symmetric(vertical: Space.x12), child: OutlinedButton.icon(
                   onPressed: reconnecting ? null : reconnect,
                   icon: const Icon(Icons.sync),
                   label: Text(reconnecting ? 'ComfyUIの起動・接続を確認中…' : 'ComfyUIを起動・再接続'),
                 )),
               if (handoffPrompt != null)
-                Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+                Card(child: Padding(padding: EdgeInsets.all(context.cardPadding), child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(handoffApplied
@@ -562,12 +567,12 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                 ))),
               if (error != null)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(bottom: Space.x12),
                   child: Text(error!),
                 ),
               if (actionError != null)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(bottom: Space.x12),
                   child: Text(actionError!),
                 ),
               if (!initialized && error == null)
@@ -579,13 +584,13 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                   key: form,
                   child: Column(
                     children: [
-                      DropdownButtonFormField<String>(
+                      LabeledField(label: 'ワークフロープリセット', child: DropdownButtonFormField<String>(
+                        style: context.text.bodyLarge,
                         key: ValueKey(preset!['id']),
                         isExpanded: true,
                         initialValue: preset?['id'],
                         decoration: const InputDecoration(
-                          labelText: 'ワークフロープリセット',
-                          border: OutlineInputBorder(),
+                          label: FieldLabel('ワークフロープリセット'),
                         ),
                         items: [
                           for (final item in presets)
@@ -602,9 +607,9 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                                 ));
                                 unawaited(saveDraft());
                               },
-                      ),
+                      )),
                       if (specs.containsKey('lora_name'))
-                        const Padding(padding: EdgeInsets.only(top: 12), child: Text(
+                        const Padding(padding: EdgeInsets.only(top: Space.x12), child: Text(
                           'LoRAはチェックポイントと同じ系列（Illustrious / SDXLなど）を選んでください。必要なトリガーワードは描きたい内容に入力します。LoRAを使わない場合は通常プリセットを選択してください。')),
                       if (hasSeed)
                         SwitchListTile(
@@ -622,15 +627,15 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                       for (final name in controllers.keys)
                         if (!(name == 'seed' && hasSeed && randomSeed))
                         Padding(
-                          padding: const EdgeInsets.only(top: 12),
+                          padding: const EdgeInsets.only(top: Space.x12),
                           child: specs[name]['type'] == 'choice'
-                              ? DropdownButtonFormField<String>(
+                              ? LabeledField(label: specs[name]['label'] ?? name, child: DropdownButtonFormField<String>(
+                                style: context.text.bodyLarge,
                                   isExpanded: true,
                                   key: ValueKey('${preset!['id']}.$name'),
                                   initialValue: controllers[name]!.text,
                                   decoration: InputDecoration(
-                                    labelText: specs[name]['label'] ?? name,
-                                    border: const OutlineInputBorder(),
+                                    label: FieldLabel(specs[name]['label'] ?? name),
                                   ),
                                   items: [
                                     for (final item in specs[name]['choices'])
@@ -645,14 +650,13 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                                           controllers[name]!.text = choice!;
                                           unawaited(saveDraft());
                                         },
-                                )
-                              : TextFormField(
+                                ))
+                              : LabeledField(label: specs[name]['label'] ?? name, child: TextFormField(
                                   controller: controllers[name],
                                   onChanged: (_) => unawaited(saveDraft()),
                                   enabled: !busy && pending == null,
                                   decoration: InputDecoration(
-                                    labelText: specs[name]['label'] ?? name,
-                                    border: const OutlineInputBorder(),
+                                    label: FieldLabel(specs[name]['label'] ?? name),
                                     alignLabelWithHint: true,
                                     helperText: name == 'positive'
                                         ? '例: a small cat in a sunny garden, watercolor'
@@ -669,9 +673,9 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                                           decimal: true,
                                         ),
                                   validator: (_) => validate(name, specs[name]),
-                                ),
+                                )),
                         ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: Space.x16),
                       if (pending != null)
                         TextButton(
                           onPressed: busy ? null : clearPending,
@@ -680,7 +684,7 @@ class _GenerationJobsPageState extends State<GenerationJobsPage> {
                     ],
                   ),
                 ),
-              const SizedBox(height: 24),
+              const SizedBox(height: Space.x24),
               Text('生成履歴', style: Theme.of(context).textTheme.titleMedium),
               if (initialized && jobs.isEmpty) const Text('生成ジョブはありません'),
               for (final job in jobs)

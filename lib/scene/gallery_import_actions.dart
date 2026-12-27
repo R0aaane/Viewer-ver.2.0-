@@ -247,14 +247,14 @@ extension _GalleryImportActions on _GalleryGridPageState {
                       LinearProgressIndicator(
                         value: fraction == null || total == 0 ? null : fraction,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: Space.x12),
                       Text(total == 0 ? '準備中...' : '$completed / $total'),
                       if (statusLabel != null && statusLabel.isNotEmpty) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.x8),
                         Text(statusLabel),
                       ],
                       if (value?.currentFileName != null) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.x8),
                         Text(
                           value!.currentFileName!,
                           maxLines: 2,
@@ -323,7 +323,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('ホスト取り込みに失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('ホスト取り込みに失敗しました: $e'));
     } finally {
       progress.dispose();
       await _cleanupImportSelectionPaths(selection.cleanupPaths);
@@ -411,14 +411,14 @@ extension _GalleryImportActions on _GalleryGridPageState {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             const LinearProgressIndicator(),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: Space.x12),
                             if (total > 0)
                               Text('$completed / $total')
                             else
                               const Text('準備中...'),
                             if (statusLabel != null &&
                                 statusLabel.isNotEmpty) ...[
-                              const SizedBox(height: 8),
+                              const SizedBox(height: Space.x8),
                               Text(statusLabel),
                             ],
                           ],
@@ -614,7 +614,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
         totalBytes: 0,
         completedFiles: 0,
         totalFiles: 0,
-        statusLabel: 'Scanning folder...',
+        statusLabel: 'フォルダを確認しています…',
       ),
     );
     var dialogShown = false;
@@ -632,7 +632,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
             builder: (dialogContext) => dialogHandle.bind(
               dialogContext,
               AlertDialog(
-                title: const Text('Preparing Folder Import...'),
+                title: const Text('フォルダの取り込みを準備しています'),
                 content: ValueListenableBuilder<MediaTransferProgress?>(
                   valueListenable: progress,
                   builder: (context, value, _) {
@@ -644,10 +644,10 @@ extension _GalleryImportActions on _GalleryGridPageState {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const LinearProgressIndicator(),
-                        const SizedBox(height: 12),
-                        Text(total > 0 ? '$completed / $total' : 'Loading...'),
+                        const SizedBox(height: Space.x12),
+                        Text(total > 0 ? '$completed / $total' : '読み込み中…'),
                         if (statusLabel != null && statusLabel.isNotEmpty) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: Space.x8),
                           Text(statusLabel),
                         ],
                       ],
@@ -670,7 +670,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
             totalBytes: 0,
             completedFiles: processed,
             totalFiles: total,
-            statusLabel: 'Scanning folder...',
+            statusLabel: 'フォルダを確認しています…',
           );
         },
       );
@@ -702,30 +702,30 @@ extension _GalleryImportActions on _GalleryGridPageState {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                title: const Text('Choose Import Format'),
+                title: const Text('取り込み方法を選ぶ'),
                 subtitle: Text(
-                  '$imageCount images were detected. Keep them as images or merge them into one PDF.',
+                  '画像が$imageCount枚見つかりました。画像のまま取り込むか、1つのPDFにまとめるかを選んでください。',
                 ),
               ),
               ListTile(
                 leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('Import Images'),
-                subtitle: Text('Keep $imageCount image files.'),
+                title: const Text('画像のまま取り込む'),
+                subtitle: Text('$imageCount枚の画像をそのまま取り込みます。'),
                 onTap: () => Navigator.of(
                   context,
                 ).pop(_AndroidImportConversionChoice.keepImages),
               ),
               ListTile(
                 leading: const Icon(Icons.picture_as_pdf_outlined),
-                title: const Text('Merge into PDF'),
-                subtitle: const Text('Create one PDF before importing.'),
+                title: const Text('1つのPDFにまとめる'),
+                subtitle: const Text('PDFを作ってから取り込みます。'),
                 onTap: () => Navigator.of(
                   context,
                 ).pop(_AndroidImportConversionChoice.mergeToPdf),
               ),
               ListTile(
                 leading: const Icon(Icons.close),
-                title: const Text('Cancel'),
+                title: const Text('キャンセル'),
                 onTap: () => Navigator.of(context).pop(),
               ),
             ],
@@ -762,7 +762,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
         totalBytes: 0,
         completedFiles: 0,
         totalFiles: 0,
-        statusLabel: 'Building PDF...',
+        statusLabel: 'PDFを作成しています…',
       ),
     );
     var dialogShown = false;
@@ -778,7 +778,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
           builder: (dialogContext) => dialogHandle.bind(
             dialogContext,
             AlertDialog(
-              title: const Text('Building PDF...'),
+              title: const Text('PDFを作成しています…'),
               content: ValueListenableBuilder<MediaTransferProgress?>(
                 valueListenable: progress,
                 builder: (context, value, _) {
@@ -790,11 +790,11 @@ extension _GalleryImportActions on _GalleryGridPageState {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       LinearProgressIndicator(value: fraction),
-                      const SizedBox(height: 12),
-                      Text(total > 0 ? '$completed / $total' : 'Loading...'),
+                      const SizedBox(height: Space.x12),
+                      Text(total > 0 ? '$completed / $total' : '読み込み中…'),
                       if (value?.statusLabel != null &&
                           value!.statusLabel!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.x8),
                         Text(value.statusLabel!.trim()),
                       ],
                     ],
@@ -817,7 +817,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
             totalBytes: 0,
             completedFiles: done,
             totalFiles: total,
-            statusLabel: 'Building PDF...',
+            statusLabel: 'PDFを作成しています…',
           );
         },
       );
@@ -904,10 +904,10 @@ extension _GalleryImportActions on _GalleryGridPageState {
                       LinearProgressIndicator(
                         value: fraction == null || total == 0 ? null : fraction,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: Space.x12),
                       Text(total == 0 ? '準備中...' : '$completed / $total'),
                       if (value?.currentFileName != null) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.x8),
                         Text(
                           value!.currentFileName!,
                           maxLines: 2,
@@ -949,7 +949,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('取り込みに失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('取り込みに失敗しました: $e'));
     } finally {
       progress.dispose();
       if (selection != null) {
@@ -1021,10 +1021,10 @@ extension _GalleryImportActions on _GalleryGridPageState {
                       LinearProgressIndicator(
                         value: fraction == null || total == 0 ? null : fraction,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: Space.x12),
                       Text(total == 0 ? '準備中...' : '$completed / $total'),
                       if (value?.currentFileName != null) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.x8),
                         Text(
                           value!.currentFileName!,
                           maxLines: 2,
@@ -1114,7 +1114,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('ライブラリ取り込みに失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('ライブラリ取り込みに失敗しました: $e'));
     } finally {
       progress.dispose();
       if (selection != null) {
@@ -1239,10 +1239,10 @@ extension _GalleryImportActions on _GalleryGridPageState {
                       LinearProgressIndicator(
                         value: fraction == null || total == 0 ? null : fraction,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: Space.x12),
                       Text(total == 0 ? '準備中...' : '$completed / $total'),
                       if (value?.currentFileName != null) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.x8),
                         Text(
                           value!.currentFileName!,
                           maxLines: 2,
@@ -1306,7 +1306,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('共有ファイルの取り込みに失敗しました: $error')));
+      ).showSnackBar(errorSnackBar('共有ファイルの取り込みに失敗しました: $error'));
     } finally {
       progress.dispose();
       await _cleanupPreparedImportSelection(selection);
@@ -1895,9 +1895,9 @@ extension _GalleryImportActions on _GalleryGridPageState {
             mainAxisSize: MainAxisSize.min,
             children: [
               LinearProgressIndicator(value: total == 0 ? null : done / total),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text('$done / $total'),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               const Text('保存先フォルダを選択後、処理を開始します。'),
             ],
           ),
@@ -1948,7 +1948,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
       Navigator.pop(context);
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('PDF 出力に失敗しました: $e')));
+      ).showSnackBar(errorSnackBar('PDF 出力に失敗しました: $e'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -2303,11 +2303,11 @@ extension _GalleryImportActions on _GalleryGridPageState {
   Color _queueStatusColor(BuildContext context, _UrlImportQueueEntry entry) {
     switch (entry.status) {
       case _UrlImportQueueStatus.waiting:
-        return Colors.orange.shade400;
+        return context.colors.warning;
       case _UrlImportQueueStatus.completed:
-        return Colors.green.shade400;
+        return context.colors.success;
       case _UrlImportQueueStatus.empty:
-        return Theme.of(context).colorScheme.primary;
+        return Theme.of(context).colorScheme.secondary;
       case _UrlImportQueueStatus.failed:
         return Theme.of(context).colorScheme.error;
       case _UrlImportQueueStatus.queued:
@@ -2323,8 +2323,8 @@ extension _GalleryImportActions on _GalleryGridPageState {
 
     final theme = Theme.of(context);
     return Positioned(
-      right: 16,
-      bottom: 16,
+      right: Space.x16,
+      bottom: Space.x16,
       child: SafeArea(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360, maxHeight: 420),
@@ -2336,7 +2336,6 @@ extension _GalleryImportActions on _GalleryGridPageState {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ListTile(
-                    dense: true,
                     leading: const Icon(Icons.download_outlined),
                     title: Text('ダウンロードキュー (${_urlImportQueue.length})'),
                     trailing: Row(
@@ -2378,9 +2377,9 @@ extension _GalleryImportActions on _GalleryGridPageState {
                       constraints: const BoxConstraints(maxHeight: 320),
                       child: ListView.separated(
                         shrinkWrap: true,
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                        padding: const EdgeInsets.fromLTRB(Space.x12, 0, Space.x12, Space.x12),
                         itemCount: _urlImportQueue.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: Space.x8),
                         itemBuilder: (context, index) {
                           final entry = _urlImportQueue[index];
                           final progress = entry.progress;
@@ -2393,9 +2392,9 @@ extension _GalleryImportActions on _GalleryGridPageState {
                               : null;
 
                           return Container(
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(Space.x12),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(Corner.x12),
                               border: Border.all(
                                 color: _queueStatusColor(context, entry),
                               ),
@@ -2415,7 +2414,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
                                             entry.title,
                                             style: theme.textTheme.titleSmall,
                                           ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: Space.x4),
                                           Text(
                                             entry.folderLabel,
                                             style: theme.textTheme.bodySmall,
@@ -2425,12 +2424,12 @@ extension _GalleryImportActions on _GalleryGridPageState {
                                         ],
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: Space.x8),
                                     IconButton(
                                       tooltip: '閉じる',
                                       onPressed: () =>
                                           _removeUrlImportQueueEntry(entry.id),
-                                      icon: const Icon(Icons.close, size: 18),
+                                      icon: const Icon(Icons.close, size: IconSize.x20),
                                     ),
                                   ],
                                 ),
@@ -2441,9 +2440,9 @@ extension _GalleryImportActions on _GalleryGridPageState {
                                   ),
                                 ),
                                 if (showLinear) ...[
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: Space.x8),
                                   LinearProgressIndicator(value: linearValue),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: Space.x8),
                                   Text(
                                     total == 0
                                         ? '準備中...'
@@ -2451,7 +2450,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
                                   ),
                                 ],
                                 if (progress?.currentFileName != null) ...[
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: Space.x8),
                                   Text(
                                     progress!.currentFileName!,
                                     maxLines: 2,
@@ -2460,7 +2459,7 @@ extension _GalleryImportActions on _GalleryGridPageState {
                                   ),
                                 ],
                                 if (entry.message != null) ...[
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: Space.x8),
                                   Text(
                                     entry.message!,
                                     style: theme.textTheme.bodySmall,

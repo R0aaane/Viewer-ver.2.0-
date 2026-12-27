@@ -1,10 +1,14 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/mediaRepository.dart';
 import '../services/controller_navigation_service.dart';
 import '../services/url_import_project_cookie_store_service.dart';
 import 'url_import_browser_page.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
 
 class UrlImportDialogResult {
   final String sourceUrl;
@@ -134,8 +138,6 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
     convertHitomiToPdf: _convertHitomiToPdf,
     preferHitomiOriginal: _preferHitomiOriginal,
   );
-
-  bool get _canSubmit => _validate(showMessage: false);
 
   bool _validate({required bool showMessage}) {
     final sourceUrl = _urlController.text.trim();
@@ -287,7 +289,7 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('この端末では内蔵ブラウザを利用できません')));
+      ).showSnackBar(errorSnackBar('この端末では内蔵ブラウザを利用できません'));
       return;
     }
 
@@ -305,31 +307,64 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
     });
   }
 
+  Future<void> _pasteUrls() async {
+    String text = '';
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    } catch (_) {
+      // Reported below as nothing found.
+    }
+    if (!mounted) return;
+    final urls = _collectSourceUrls(text);
+    setState(() {
+      if (urls.isEmpty) {
+        _validationMessage = 'クリップボードに URL が見つかりませんでした';
+      } else {
+        _mergeSourceUrls(urls);
+        _validationMessage = null;
+      }
+    });
+  }
+
+  void _removeUrl(String url) => setState(() {
+    _urlController.text = _collectSourceUrls(
+      _urlController.text,
+    ).where((entry) => entry != url).join('\n');
+    _applySuggestedUrlDefaults();
+  });
+
   Widget _buildFilePickerRow({
     required TextEditingController controller,
     required String labelText,
     required String hintText,
     required VoidCallback onPick,
   }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: <Widget>[
-        Expanded(
-          child: TextField(
+    final field = LabeledField(label: labelText, child: TextField(
             controller: controller,
             onChanged: (_) => setState(() => _validationMessage = null),
             decoration: InputDecoration(
-              labelText: labelText,
+              label: FieldLabel(labelText),
               hintText: hintText,
             ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        OutlinedButton.icon(
+          ));
+    final button = OutlinedButton.icon(
           onPressed: onPick,
           icon: const Icon(Icons.folder_open_outlined),
           label: const Text('選択'),
-        ),
+        );
+    // With large text the button would leave the field no room.
+    if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[field, const SizedBox(height: Space.x8), button],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Expanded(child: field),
+        const SizedBox(width: Space.x12),
+        button,
       ],
     );
   }
@@ -366,77 +401,93 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final detectedUrlCount = _collectSourceUrls(_urlController.text).length;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 760),
-        child: SingleChildScrollView(
-          child: Column(
+    final urls = _collectSourceUrls(_urlController.text);
+    final body = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(widget.description),
-              const SizedBox(height: 16),
-              TextField(
+              const SizedBox(height: Space.x16),
+              PastePanel(onTap: _pasteUrls),
+              const SizedBox(height: Space.x24),
+              LabeledField(label: 'URL を直接入力', child: TextField(
                 controller: _urlController,
-                autofocus: widget.initialSourceText.trim().isEmpty,
-                minLines: 4,
-                maxLines: 8,
+                minLines: 1,
+                maxLines: 6,
                 onChanged: (_) => setState(() {
                   _validationMessage = null;
                   _applySuggestedUrlDefaults();
                 }),
                 decoration: const InputDecoration(
-                  labelText: 'URL 一覧',
-                  alignLabelWithHint: true,
-                  hintText:
-                      '1 行 1 件、またはカンマ区切りで複数 URL を入力\nhttps://kemono...\nhttps://coomer...\nhttps://hitomi.la/...',
-                  helperText: '複数 URL を一括で取り込みできます',
+                  label: FieldLabel('URL を直接入力'),
+                  hintText: 'Hitomi / Kemono / Coomer の URL',
+                  helperText: '複数のときは改行かカンマで区切ります',
                 ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  if (UrlImportBrowserPage.isSupported)
-                    OutlinedButton.icon(
-                      onPressed: _openInAppBrowser,
-                      icon: const Icon(Icons.open_in_browser_outlined),
-                      label: const Text('内蔵ブラウザで開く'),
-                    ),
-                  if (detectedUrlCount > 0)
-                    Chip(
-                      avatar: const Icon(Icons.link, size: 18),
-                      label: Text('$detectedUrlCount 件の URL'),
-                    ),
-                ],
-              ),
-              if (UrlImportBrowserPage.isSupported) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'URL を実際に開いて確認したい場合は、内蔵ブラウザから現在のページを取り込み候補へ追加できます。',
-                  style: Theme.of(context).textTheme.bodySmall,
+              )),
+              if (urls.isNotEmpty) ...[
+                const SizedBox(height: Space.x16),
+                SectionTitle('取り込む URL（${urls.length}件）'),
+                RowGroup(
+                  children: [
+                    for (final url in urls)
+                      ListTile(
+                        leading: Icon(
+                          Icons.check,
+                          color: context.colors.success,
+                        ),
+                        title: Text(importSiteName(url)),
+                        subtitle: Text(
+                          url,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          tooltip: '削除',
+                          onPressed: () => _removeUrl(url),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
+                  ],
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x24),
+              RowGroup(
+                children: [
+                  if (UrlImportBrowserPage.isSupported)
+                    MenuRow(
+                      icon: Icons.open_in_browser_outlined,
+                      title: '内蔵ブラウザで開く',
+                      subtitle: '開いているページを取り込みに追加できます',
+                      onTap: _openInAppBrowser,
+                    ),
+                  ExpansionTile(
+                    shape: const Border(),
+                    tilePadding: const EdgeInsets.symmetric(
+                      horizontal: Space.x16,
+                    ),
+                    leading: const Icon(Icons.tune),
+                    title: const Text('詳細設定'),
+                    subtitle: const Text('URL一覧ファイル・Cookie・種別・PDF化など'),
+                    childrenPadding: const EdgeInsets.all(Space.x16),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
               _buildFilePickerRow(
                 controller: _urlListFileController,
                 labelText: 'URL 一覧ファイル',
                 hintText: '1 行 1 URL の txt / list / csv',
                 onPick: _pickUrlListFile,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: Space.x24),
               Text(
                 'Cookie と favorites',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<UrlImportCookieMode>(
+              const SizedBox(height: Space.x8),
+              LabeledField(label: 'Cookie の使い方', child: DropdownButtonFormField<UrlImportCookieMode>(
+                isExpanded: true,
+                style: context.text.bodyLarge,
                 value: _cookieMode,
-                decoration: const InputDecoration(labelText: 'Cookie の使い方'),
+                decoration: const InputDecoration(label: FieldLabel('Cookie の使い方')),
                 items: UrlImportCookieMode.values
                     .map(
                       (mode) => DropdownMenuItem(
@@ -452,19 +503,19 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                     _validationMessage = null;
                   });
                 },
-              ),
-              const SizedBox(height: 8),
+              )),
+              const SizedBox(height: Space.x8),
               Text(
                 _buildProjectCookieStatusText(),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               Text(
                 'プロジェクト Cookie の登録は「メタデータ設定」から行えます。自動では URL と favorites のサイトから選択します。',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (_cookieMode == UrlImportCookieMode.customFile) ...<Widget>[
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.x24),
                 _buildFilePickerRow(
                   controller: _cookieFileController,
                   labelText: 'カスタム Cookie ファイル',
@@ -472,10 +523,10 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                   onPick: _pickCookieFile,
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: <Widget>[
                   FilterChip(
                     label: const Text('Kemono'),
@@ -501,7 +552,7 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               CheckboxListTile(
                 value: _favoritePosts,
                 contentPadding: EdgeInsets.zero,
@@ -514,21 +565,23 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                   });
                 },
               ),
-              TextField(
+              LabeledField(label: 'favorite users サービス', child: TextField(
                 controller: _favoriteUsersController,
                 onChanged: (_) => setState(() => _validationMessage = null),
                 decoration: const InputDecoration(
-                  labelText: 'favorite users サービス',
+                  label: FieldLabel('favorite users サービス'),
                   hintText: 'all / patreon,fanbox / onlyfans',
                   helperText: '空欄なら favorite users は使いません',
                 ),
-              ),
-              const SizedBox(height: 20),
+              )),
+              const SizedBox(height: Space.x24),
               Text('ダウンロード設定', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<UrlImportMediaType>(
+              const SizedBox(height: Space.x8),
+              LabeledField(label: 'メディア種別', child: DropdownButtonFormField<UrlImportMediaType>(
+                isExpanded: true,
+                style: context.text.bodyLarge,
                 value: _mediaType,
-                decoration: const InputDecoration(labelText: 'メディア種別'),
+                decoration: const InputDecoration(label: FieldLabel('メディア種別')),
                 items: const <DropdownMenuItem<UrlImportMediaType>>[
                   DropdownMenuItem(
                     value: UrlImportMediaType.all,
@@ -551,21 +604,21 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                   if (value == null) return;
                   setState(() => _mediaType = value);
                 },
-              ),
-              const SizedBox(height: 12),
-              TextField(
+              )),
+              const SizedBox(height: Space.x24),
+              LabeledField(label: '並列ダウンロード数', child: TextField(
                 controller: _parallelDownloadsController,
                 keyboardType: TextInputType.number,
                 onChanged: (_) => setState(() => _validationMessage = null),
                 decoration: const InputDecoration(
-                  labelText: '並列ダウンロード数',
+                  label: FieldLabel('並列ダウンロード数'),
                   helperText: '既定は 6 です',
                 ),
-              ),
-              const SizedBox(height: 12),
+              )),
+              const SizedBox(height: Space.x12),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: <Widget>[
                   FilterChip(
                     label: const Text('Hitomi を PDF 化'),
@@ -576,7 +629,7 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                     }),
                   ),
                   FilterChip(
-                    label: const Text('Hitomi original'),
+                    label: const Text('Hitomi の原寸画像'),
                     selected: _preferHitomiOriginal,
                     onSelected: (selected) => setState(() {
                       _preferHitomiOriginal = selected;
@@ -626,15 +679,76 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
                   ),
                 ],
               ),
-              if (_validationMessage != null) ...<Widget>[
-                const SizedBox(height: 12),
-                Text(
-                  _validationMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ],
+    );
+    final message = _validationMessage == null
+        ? null
+        : Semantics(
+            liveRegion: true,
+            child: Text(
+              _validationMessage!,
+              style: TextStyle(color: context.colors.danger),
+            ),
+          );
+    final submit = FilledButton.icon(
+      onPressed: _submit,
+      icon: const Icon(Icons.download_outlined),
+      label: Text(urls.isEmpty ? '取り込み開始' : '${urls.length}件を取り込む'),
+    );
+    if (MediaQuery.sizeOf(context).width < Breakpoint.medium) {
+      return Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'キャンセル',
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
+            ),
+            title: Text(widget.title),
           ),
+          body: SingleChildScrollView(
+            padding: EdgeInsets.all(context.pageMargin),
+            child: body,
+          ),
+          bottomNavigationBar: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: BottomAction(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (message != null) ...[
+                    message,
+                    const SizedBox(height: Space.x8),
+                  ],
+                  submit,
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: Pane.dialog,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(child: SingleChildScrollView(child: body)),
+            if (message != null) ...[
+              const SizedBox(height: Space.x12),
+              message,
+            ],
+          ],
         ),
       ),
       actions: <Widget>[
@@ -642,11 +756,7 @@ class _UrlImportDialogState extends State<UrlImportDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('キャンセル'),
         ),
-        FilledButton.icon(
-          onPressed: _canSubmit ? _submit : null,
-          icon: const Icon(Icons.download_outlined),
-          label: const Text('取り込み開始'),
-        ),
+        submit,
       ],
     );
   }

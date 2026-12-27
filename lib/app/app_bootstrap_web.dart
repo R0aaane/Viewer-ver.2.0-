@@ -11,6 +11,7 @@ import '../web/web_japanese_fonts.dart';
 import 'app_bootstrap_shared.dart';
 import 'app_content_mode.dart';
 import 'app_theme.dart';
+import '../widgets/design_parts.dart';
 
 @JS('pdfViewerRecordRenderPhase')
 external JSFunction? get _phaseReporter;
@@ -81,10 +82,18 @@ class WebViewerApp extends StatelessWidget {
       title: AppContentModeConfig.isReader
           ? '紙魚'
           : '紙魚 R18 Web',
-      theme: buildAppTheme(fontFamily: fontFamily),
+      theme: buildAppTheme(
+        fontFamily: fontFamily,
+        brightness: Brightness.light,
+      ),
+      darkTheme: buildAppTheme(fontFamily: fontFamily),
       debugShowCheckedModeBanner: false,
       builder: (context, child) =>
-          ControllerNavigationShell(child: child ?? const SizedBox.shrink()),
+          AppMessenger(
+            child: ControllerNavigationShell(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
       home: WebRemoteViewerPage(
         initialSettings: initialSettings,
         settingsService: settingsService,

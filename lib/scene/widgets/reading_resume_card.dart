@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+
 class ReadingResumeCard extends StatelessWidget {
   const ReadingResumeCard({
     super.key,
@@ -20,12 +22,16 @@ class ReadingResumeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(
+        MediaQuery.sizeOf(context).width >= Breakpoint.large
+            ? Space.x24
+            : Space.x16,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final theme = Theme.of(context);
           final cover = ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(Corner.x8),
             child: SizedBox(width: 120, height: 156, child: preview),
           );
           final details = Column(
@@ -34,34 +40,34 @@ class ReadingResumeCard extends StatelessWidget {
               Text(
                 '続きから読む',
                 style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
+                  color: context.colors.primaryText,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               Text(
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge,
+                style: theme.textTheme.titleMedium,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               Text(
                 description,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.x16),
               Semantics(
                 label: '読書の進捗',
                 value: '${(progress.clamp(0, 1) * 100).round()}%',
                 child: LinearProgressIndicator(
                   value: progress.clamp(0, 1),
                   minHeight: 4,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(Corner.x4),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               FilledButton.icon(
                 onPressed: onResume,
                 icon: const Icon(Icons.play_arrow_rounded),
@@ -69,18 +75,19 @@ class ReadingResumeCard extends StatelessWidget {
               ),
             ],
           );
-          if (constraints.maxWidth < 480 ||
-              MediaQuery.textScalerOf(context).scale(1) > 1.5) {
+          // Beside the cover there must be room for the button's label.
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          if (constraints.maxWidth < 120 + Space.x16 + 200 * scale) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [cover, const SizedBox(height: 16), details],
+              children: [cover, const SizedBox(height: Space.x16), details],
             );
           }
           return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               cover,
-              const SizedBox(width: 24),
+              const SizedBox(width: Space.x16),
               Expanded(child: details),
             ],
           );

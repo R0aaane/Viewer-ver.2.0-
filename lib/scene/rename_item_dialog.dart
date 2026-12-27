@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/mediaItem.dart';
 import '../services/item_name_service.dart';
+import '../widgets/design_parts.dart';
 
 Future<String?> showRenameItemDialog(
   BuildContext context, {
@@ -55,7 +56,7 @@ class _RenameItemDialogState extends State<_RenameItemDialog> {
 
     return AlertDialog(
       title: const Text('名前を変更'),
-      content: TextField(
+      content: LabeledField(label: '新しい名前', child: TextField(
         controller: _controller,
         autofocus: true,
         onChanged: (_) {
@@ -65,12 +66,11 @@ class _RenameItemDialogState extends State<_RenameItemDialog> {
         },
         onSubmitted: (_) => _submit(),
         decoration: InputDecoration(
-          labelText: '新しい名前',
+          label: FieldLabel('新しい名前'),
           helperText: helperText,
           errorText: _errorText,
-          border: const OutlineInputBorder(),
         ),
-      ),
+      )),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

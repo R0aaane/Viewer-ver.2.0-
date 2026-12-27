@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../providers/app_preferences_controller.dart';
 
 class AppPreferencesDialog extends ConsumerStatefulWidget {
@@ -43,6 +44,7 @@ class _AppPreferencesDialogState extends ConsumerState<AppPreferencesDialog> {
     }
 
     return AlertDialog(
+      scrollable: true,
       title: const Text('Display settings'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -54,7 +56,7 @@ class _AppPreferencesDialogState extends ConsumerState<AppPreferencesDialog> {
               'Background color',
               style: Theme.of(context).textTheme.titleSmall,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.x12),
             SegmentedButton<AppBackgroundMode>(
               segments: const [
                 ButtonSegment<AppBackgroundMode>(
@@ -75,12 +77,12 @@ class _AppPreferencesDialogState extends ConsumerState<AppPreferencesDialog> {
                     .setBackgroundMode(selection.first);
               },
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: Space.x24),
             Text(
               'Saved label',
               style: Theme.of(context).textTheme.titleSmall,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.x8),
             TextField(
               controller: _savedItemsLabelController,
               decoration: const InputDecoration(

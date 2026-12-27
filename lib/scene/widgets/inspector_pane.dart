@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/design_tokens.dart';
+
 /// A bounded, scroll-independent header shared by side panes and sheets.
 class InspectorPane extends StatelessWidget {
   const InspectorPane({
@@ -20,15 +22,15 @@ class InspectorPane extends StatelessWidget {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+            padding: const EdgeInsets.fromLTRB(Space.x16, Space.x8, Space.x8, Space.x8),
             child: Row(
               children: [
                 Icon(
                   Icons.info_outline,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.primary,
+                  size: IconSize.x20,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: Space.x8),
                 Expanded(
                   child: Text(
                     title,

@@ -4,7 +4,10 @@ import 'dart:js_interop';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/mediaRepository.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/design_parts.dart';
 
 @JS('window.navigator.userAgent')
 external JSString get _browserUserAgent;
@@ -76,6 +79,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
   bool _siteKemono = true;
   bool _siteCoomer = false;
   bool _favoritePosts = false;
+  bool _submitTried = false;
   bool _includeInlineImages = false;
   bool _includePostContent = false;
   bool _includeComments = false;
@@ -87,8 +91,6 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
   bool _favoriteSitesCustomized = false;
   bool _hitomiPdfCustomized = false;
   bool _organizeAfterImport = false;
-  bool _detailsExpanded = false;
-  bool _loadingClipboard = false;
   bool _normalizingUrlInput = false;
   String _lastUrlInputText = '';
   UrlImportMediaType _mediaType = UrlImportMediaType.all;
@@ -390,7 +392,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
     final draft = _analyzeSourceUrls(pastedText);
     if (draft.validUrls.isEmpty) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('貼り付けた内容に URL が見つかりませんでした')),
+        errorSnackBar('貼り付けた内容に URL が見つかりませんでした'),
       );
       return;
     }
@@ -401,9 +403,6 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
   }
 
   Future<void> _refreshClipboardCandidate() async {
-    setState(() {
-      _loadingClipboard = true;
-    });
     try {
       final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
       final clipboardText = clipboardData?.text ?? '';
@@ -415,7 +414,6 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
         _clipboardCandidate = draft.validUrls.isEmpty
             ? null
             : _ClipboardUrlCandidate(draft: draft);
-        _loadingClipboard = false;
       });
     } catch (_) {
       if (!mounted) {
@@ -423,7 +421,6 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
       }
       setState(() {
         _clipboardCandidate = null;
-        _loadingClipboard = false;
       });
     }
   }
@@ -442,7 +439,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
       }
       if (draft.validUrls.isEmpty) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('クリップボードに URL が見つかりませんでした')),
+          errorSnackBar('クリップボードに URL が見つかりませんでした'),
         );
         return;
       }
@@ -567,9 +564,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
     final draft = _urlDraft;
     final disabledReason = _submitDisabledReason(draft);
     if (disabledReason != null) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(disabledReason)));
+      setState(() => _submitTried = true);
       return;
     }
     final sourceUrls = _allSourceUrls;
@@ -590,85 +585,11 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
     String? helperText,
     bool alignLabelWithHint = false,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
-      borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
-    );
     return InputDecoration(
-      labelText: labelText,
+      label: FieldLabel(labelText),
       hintText: hintText,
       helperText: helperText,
       alignLabelWithHint: alignLabelWithHint,
-      filled: true,
-      fillColor: colorScheme.surface.withOpacity(0.42),
-      enabledBorder: border,
-      border: border,
-      focusedBorder: border.copyWith(
-        borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
-      ),
-    );
-  }
-
-  Widget _buildClipboardSuggestion(
-    BuildContext context,
-    List<String> clipboardUrls,
-  ) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final candidate = _clipboardCandidate;
-    final duplicateCount = candidate == null
-        ? 0
-        : candidate.draft.validUrls.length - clipboardUrls.length;
-    return Material(
-      color: colorScheme.primary.withOpacity(0.08),
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () {
-          setState(() {
-            _appendConfirmedUrls(clipboardUrls);
-          });
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.content_paste_rounded, color: colorScheme.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'クリップボードの URL を貼り付け',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      duplicateCount > 0
-                          ? '${clipboardUrls.length}件の URL を追加できます。重複 ${duplicateCount}件は除外します'
-                          : '${clipboardUrls.length}件の URL を検出しました',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton.tonal(
-                onPressed: () {
-                  setState(() {
-                    _appendConfirmedUrls(clipboardUrls);
-                  });
-                },
-                child: const Text('反映'),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -676,103 +597,45 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
     BuildContext context,
     _ParsedUrlDraft draft,
   ) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final validUrls = draft.validUrls;
-    final listChildren = validUrls
-        .map(
-          (url) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: colorScheme.surface.withOpacity(0.35),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: colorScheme.outline.withOpacity(0.14)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(
-                    Icons.link_rounded,
-                    size: 18,
-                    color: colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: SelectableText(
-                    url,
-                    maxLines: 2,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: () => _removeUrl(url),
-                  tooltip: '削除',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-          ),
-        )
-        .toList(growable: false);
-
-    Widget urlList;
-    if (validUrls.length > 4) {
-      urlList = SizedBox(
-        height: 240,
-        child: ListView.separated(
-          padding: EdgeInsets.zero,
-          itemCount: validUrls.length,
-          itemBuilder: (context, index) => listChildren[index],
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-        ),
-      );
-    } else {
-      urlList = Column(
-        children: [
-          for (var index = 0; index < listChildren.length; index++) ...[
-            if (index > 0) const SizedBox(height: 8),
-            listChildren[index],
-          ],
-        ],
-      );
-    }
-
-    return _SheetSectionCard(
-      title: '認識結果',
-      description: draft.hasValidUrls
-          ? 'この内容でホストへ送信します'
-          : '有効な URL を認識するとここに表示されます',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _StatusLine(
-            icon: Icons.check_circle_outline_rounded,
-            color: colorScheme.primary,
-            text: '有効な URL を ${draft.validUrls.length}件認識しました',
-          ),
-          if (draft.duplicateCount > 0) ...[
-            const SizedBox(height: 8),
-            _StatusLine(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle('取り込む URL（${draft.validUrls.length}件）'),
+        if (draft.duplicateCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.x8),
+            child: _StatusLine(
               icon: Icons.copy_all_outlined,
-              color: colorScheme.secondary,
+              color: context.colors.textSub,
               text: '重複 ${draft.duplicateCount}件を除外しました',
             ),
-          ],
-          if (draft.invalidCount > 0) ...[
-            const SizedBox(height: 8),
-            _StatusLine(
+          ),
+        if (draft.invalidCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.x8),
+            child: _StatusLine(
               icon: Icons.error_outline_rounded,
-              color: colorScheme.error,
+              color: context.colors.danger,
               text: '無効な形式の URL が ${draft.invalidCount}件あります',
             ),
-          ],
-          if (draft.hasValidUrls) ...[const SizedBox(height: 14), urlList],
-        ],
-      ),
+          ),
+        if (draft.hasValidUrls)
+          RowGroup(
+            children: [
+              for (final url in draft.validUrls)
+                ListTile(
+                  leading: Icon(Icons.check, color: context.colors.success),
+                  title: Text(importSiteName(url)),
+                  subtitle: SelectableText(url, maxLines: 2),
+                  trailing: IconButton(
+                    onPressed: () => _removeUrl(url),
+                    tooltip: '削除',
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 
@@ -784,8 +647,10 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
           'Cookie / favorites',
           style: Theme.of(context).textTheme.titleSmall,
         ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<UrlImportCookieMode>(
+        const SizedBox(height: Space.x8),
+        LabeledField(label: 'Cookie モード', child: DropdownButtonFormField<UrlImportCookieMode>(
+          isExpanded: true,
+          style: context.text.bodyLarge,
           value: _effectiveCookieMode,
           decoration: _fieldDecoration(
             context: context,
@@ -807,18 +672,18 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
               _cookieMode = value;
             });
           },
-        ),
-        const SizedBox(height: 8),
+        )),
+        const SizedBox(height: Space.x8),
         Text(
           'Web ではホスト側の project cookie を使います。favorites 実行時は Cookie と対象サイトを選んでください。',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Space.x12),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: Space.x8,
+          runSpacing: Space.x8,
           children: [
             FilterChip(
               label: const Text('Kemono'),
@@ -842,7 +707,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: Space.x8),
         CheckboxListTile(
           value: _favoritePosts,
           contentPadding: EdgeInsets.zero,
@@ -855,7 +720,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
             });
           },
         ),
-        TextField(
+        LabeledField(label: 'favorite users サービス', child: TextField(
           controller: _favoriteUsersController,
           onChanged: (_) => setState(() {}),
           decoration: _fieldDecoration(
@@ -864,11 +729,13 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
             hintText: 'all / patreon,fanbox / onlyfans',
             helperText: '空欄なら favorite users は使いません',
           ),
-        ),
-        const SizedBox(height: 18),
+        )),
+        const SizedBox(height: Space.x16),
         Text('取り込みオプション', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<UrlImportMediaType>(
+        const SizedBox(height: Space.x8),
+        LabeledField(label: 'メディア種別', child: DropdownButtonFormField<UrlImportMediaType>(
+          isExpanded: true,
+          style: context.text.bodyLarge,
           value: _mediaType,
           decoration: _fieldDecoration(context: context, labelText: 'メディア種別'),
           items: const <DropdownMenuItem<UrlImportMediaType>>[
@@ -894,9 +761,9 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
               _mediaType = value;
             });
           },
-        ),
-        const SizedBox(height: 12),
-        TextField(
+        )),
+        const SizedBox(height: Space.x24),
+        LabeledField(label: '並列ダウンロード数', child: TextField(
           controller: _parallelDownloadsController,
           keyboardType: TextInputType.number,
           onChanged: (_) => setState(() {}),
@@ -905,11 +772,11 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
             labelText: '並列ダウンロード数',
             helperText: '既定は 6 です',
           ),
-        ),
-        const SizedBox(height: 12),
+        )),
+        const SizedBox(height: Space.x12),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: Space.x8,
+          runSpacing: Space.x8,
           children: [
             FilterChip(
               label: const Text('Hitomi を PDF 化'),
@@ -1013,7 +880,7 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
     return SafeArea(
       top: false,
       child: AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
+        duration: Motion.open,
         curve: Curves.easeOut,
         padding: EdgeInsets.only(bottom: bottomInset),
         child: DraggableScrollableSheet(
@@ -1025,20 +892,20 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
             return Align(
               alignment: Alignment.bottomCenter,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
+                constraints: const BoxConstraints(maxWidth: Pane.form),
                 child: Material(
                   color: colorScheme.surface,
                   elevation: 18,
                   clipBehavior: Clip.antiAlias,
                   borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
+                    top: Radius.circular(Corner.x16),
                   ),
                   child: Column(
                     children: [
                       const _SheetHeader(),
                       Divider(
                         height: 1,
-                        color: colorScheme.outline.withOpacity(0.16),
+                        color: colorScheme.outlineVariant,
                       ),
                       Expanded(
                         child: Scrollbar(
@@ -1047,157 +914,76 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
                             controller: scrollController,
                             keyboardDismissBehavior:
                                 ScrollViewKeyboardDismissBehavior.onDrag,
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                            padding: const EdgeInsets.fromLTRB(Space.x24, Space.x16, Space.x24, Space.x24),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _SheetSectionCard(
-                                  title: '保存先',
-                                  description: '取り込み先のフォルダ',
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.folder_open_outlined,
-                                        color: colorScheme.primary,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          widget.folderName,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleMedium,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                _SheetSectionCard(
-                                  title: 'URL',
-                                  description:
-                                      'Hitomi / Kemono / Coomer の URL、または favorites 条件をホストで実行します。',
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Text(
-                                            'URLを貼り付け',
-                                            style: Theme.of(
-                                              context,
-                                            ).textTheme.titleSmall,
-                                          ),
-                                          const Spacer(),
-                                          OutlinedButton.icon(
-                                            onPressed: _pasteSourceUrls,
-                                            icon: const Icon(
-                                              Icons.content_paste_go_outlined,
-                                            ),
-                                            label: const Text('貼り付け'),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      TextField(
-                                        controller: _urlController,
-                                        autofocus:
-                                            widget.initialSourceText
-                                                .trim()
-                                                .isEmpty &&
-                                            !_useSafariPastePrompt,
-                                        keyboardType: TextInputType.url,
-                                        textInputAction: TextInputAction.done,
-                                        minLines: 4,
-                                        maxLines: 8,
-                                        onChanged: _handleUrlChanged,
-                                        onEditingComplete:
-                                            _commitPendingInputIfPossible,
-                                        onSubmitted: (_) =>
-                                            _commitPendingInputIfPossible(),
-                                        decoration: _fieldDecoration(
-                                          context: context,
-                                          labelText: 'URL',
-                                          hintText:
-                                              'URLを貼り付け\n複数URLは改行・空白・カンマ区切りで入力できます',
-                                          alignLabelWithHint: true,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        '複数 URL は改行・空白・カンマ区切りで入力できます。',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color:
-                                                  colorScheme.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (_loadingClipboard ||
-                                    clipboardUrls.isNotEmpty) ...[
-                                  const SizedBox(height: 16),
-                                  _SheetSectionCard(
-                                    title: '貼り付け候補',
-                                    description: _loadingClipboard
-                                        ? 'クリップボードを確認しています'
-                                        : 'URL が見つかった場合はワンタップで反映できます',
-                                    child: _loadingClipboard
-                                        ? const LinearProgressIndicator(
-                                            minHeight: 3,
-                                          )
-                                        : _buildClipboardSuggestion(
-                                            context,
+                                PastePanel(
+                                  message: clipboardUrls.isEmpty
+                                      ? '複数の URL もまとめて貼れます'
+                                      : 'クリップボードに ${clipboardUrls.length}件あります',
+                                  onTap: clipboardUrls.isEmpty
+                                      ? _pasteSourceUrls
+                                      : () => setState(
+                                          () => _appendConfirmedUrls(
                                             clipboardUrls,
                                           ),
+                                        ),
+                                ),
+                                const SizedBox(height: Space.x24),
+                                LabeledField(label: 'URL を直接入力', child: TextField(
+                                  controller: _urlController,
+                                  keyboardType: TextInputType.url,
+                                  textInputAction: TextInputAction.done,
+                                  minLines: 1,
+                                  maxLines: 6,
+                                  onChanged: _handleUrlChanged,
+                                  onEditingComplete:
+                                      _commitPendingInputIfPossible,
+                                  onSubmitted: (_) =>
+                                      _commitPendingInputIfPossible(),
+                                  decoration: _fieldDecoration(
+                                    context: context,
+                                    labelText: 'URL を直接入力',
+                                    hintText: 'Hitomi / Kemono / Coomer の URL',
+                                    helperText: '複数のときは改行・空白・カンマで区切ります',
                                   ),
-                                ],
+                                )),
                                 if (displayDraft.hasValidUrls ||
                                     displayDraft.duplicateCount > 0 ||
                                     displayDraft.invalidCount > 0) ...[
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: Space.x16),
                                   _buildUrlRecognitionSection(
                                     context,
                                     displayDraft,
                                   ),
                                 ],
-                                const SizedBox(height: 16),
-                                _SheetSectionCard(
-                                  title: '詳細設定',
-                                  description:
-                                      'Cookie と favorites は必要なときだけ設定できます',
-                                  child: Theme(
-                                    data: Theme.of(context).copyWith(
-                                      dividerColor: Colors.transparent,
+                                const SizedBox(height: Space.x24),
+                                RowGroup(
+                                  children: [
+                                    ListTile(
+                                      leading: const Icon(
+                                        Icons.folder_open_outlined,
+                                      ),
+                                      title: const Text('保存先'),
+                                      subtitle: Text(widget.folderName),
                                     ),
-                                    child: ExpansionTile(
-                                      initiallyExpanded: false,
-                                      tilePadding: EdgeInsets.zero,
-                                      childrenPadding: const EdgeInsets.only(
-                                        top: 12,
+                                    ExpansionTile(
+                                      shape: const Border(),
+                                      tilePadding: const EdgeInsets.symmetric(
+                                        horizontal: Space.x16,
                                       ),
-                                      onExpansionChanged: (expanded) {
-                                        setState(() {
-                                          _detailsExpanded = expanded;
-                                        });
-                                      },
-                                      title: const Text(
-                                        'Cookie / favorites 設定',
+                                      leading: const Icon(Icons.tune),
+                                      childrenPadding: const EdgeInsets.all(
+                                        Space.x16,
                                       ),
-                                      subtitle: Text(
-                                        _detailsExpanded
-                                            ? '必要な項目だけ変更してください'
-                                            : _detailsSummary(),
-                                      ),
+                                      title: const Text('詳細設定'),
+                                      subtitle: Text(_detailsSummary()),
                                       children: [
                                         _buildDetailedSettings(context),
                                       ],
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -1210,7 +996,8 @@ class _WebUrlImportSheetState extends State<WebUrlImportSheet> {
                           _ParsedUrlDraft(validUrls: _allSourceUrls),
                         ),
                         onCancel: () => Navigator.of(context).pop(),
-                        onSubmit: disabledReason == null ? _submit : null,
+                        submitTried: _submitTried,
+                        onSubmit: _submit,
                       ),
                     ],
                   ),
@@ -1254,7 +1041,7 @@ class _SheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+      padding: const EdgeInsets.fromLTRB(Space.x24, Space.x12, Space.x24, Space.x16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1264,60 +1051,13 @@ class _SheetHeader extends StatelessWidget {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: colorScheme.outline.withOpacity(0.36),
-                borderRadius: BorderRadius.circular(999),
+                color: colorScheme.outline,
+                borderRadius: BorderRadius.circular(Corner.full),
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          Text('ホストへURL取り込み', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 6),
-          Text(
-            'URL を貼って、そのままホストへ送信できます。',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SheetSectionCard extends StatelessWidget {
-  final String title;
-  final String description;
-  final Widget child;
-
-  const _SheetSectionCard({
-    required this.title,
-    required this.description,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.surface.withOpacity(0.28),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: colorScheme.outline.withOpacity(0.16)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            description,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 14),
-          child,
+          const SizedBox(height: Space.x16),
+          Text('URL取り込み', style: Theme.of(context).textTheme.titleLarge),
         ],
       ),
     );
@@ -1341,10 +1081,10 @@ class _StatusLine extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 18, color: color),
+          padding: const EdgeInsets.only(top: Space.x4),
+          child: Icon(icon, size: IconSize.x20, color: color),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: Space.x12),
         Expanded(child: Text(text)),
       ],
     );
@@ -1355,12 +1095,14 @@ class _SheetFooter extends StatelessWidget {
   final String? disabledReason;
   final String submitLabel;
   final VoidCallback onCancel;
-  final VoidCallback? onSubmit;
+  final bool submitTried;
+  final VoidCallback onSubmit;
 
   const _SheetFooter({
     required this.disabledReason,
     required this.submitLabel,
     required this.onCancel,
+    required this.submitTried,
     required this.onSubmit,
   });
 
@@ -1371,34 +1113,52 @@ class _SheetFooter extends StatelessWidget {
       decoration: BoxDecoration(
         color: colorScheme.surface,
         border: Border(
-          top: BorderSide(color: colorScheme.outline.withOpacity(0.16)),
+          top: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        minimum: const EdgeInsets.fromLTRB(Space.x24, Space.x12, Space.x24, Space.x12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             if (disabledReason != null) ...[
-              Text(
-                disabledReason!,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: colorScheme.error),
+              // Says what is still needed; an error only once it was tried.
+              Semantics(
+                liveRegion: submitTried,
+                child: Row(
+                  children: [
+                    if (submitTried) ...[
+                      Icon(
+                        Icons.error_outline,
+                        size: IconSize.x20,
+                        color: context.colors.danger,
+                      ),
+                      const SizedBox(width: Space.x8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        disabledReason!,
+                        style: submitTried
+                            ? context.text.bodySmall?.copyWith(
+                                color: context.colors.danger,
+                              )
+                            : context.text.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: Space.x12),
             ],
             Row(
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: onCancel,
-                    child: const Text('キャンセル'),
-                  ),
+                TextButton(
+                  onPressed: onCancel,
+                  child: const Text('キャンセル'),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: Space.x12),
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: onSubmit,

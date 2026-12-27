@@ -49,6 +49,10 @@ class _Repository extends Fake implements MediaRepository {
   final Uint8List bytes = _testImage();
 
   @override
+  Future<ThumbPair> readThumbPair(MediaItem item, {int maxWidth = 360}) async =>
+      ThumbPair(front: bytes);
+
+  @override
   Future<int> getPageCount(MediaItem item) async => 20;
 
   @override
@@ -58,6 +62,18 @@ class _Repository extends Fake implements MediaRepository {
     FolderHandle folder, {
     void Function(int, int)? onProgress,
   }) async => [];
+}
+
+/// Page pictures of the detail page fail; the reader itself works.
+class _NoThumbsRepository extends _Repository {
+  @override
+  Future<Uint8List> renderPageBytes(
+    MediaItem item,
+    int page, {
+    int maxWidth = 1600,
+  }) async => maxWidth == 320
+      ? throw StateError('no picture')
+      : super.renderPageBytes(item, page, maxWidth: maxWidth);
 }
 
 class _LibraryRepository extends _Repository {
@@ -97,9 +113,6 @@ class _LibraryRepository extends _Repository {
     required int limit,
     void Function(int, int)? onProgress,
   }) async => PagedMediaResult(items: items, total: items.length);
-  @override
-  Future<ThumbPair> readThumbPair(MediaItem item, {int maxWidth = 360}) async =>
-      ThumbPair(front: bytes);
 }
 
 class _Host extends Fake implements HostApiServerService {
@@ -188,15 +201,15 @@ void main() {
     Finder pageButton(String tooltip) => find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == tooltip,
     );
-    final previous = pageButton('前');
-    final next = pageButton('次');
+    final previous = pageButton('前のページ');
+    final next = pageButton('次のページ');
     expect(find.text('見返す場面'), findsOneWidget);
-    expect(find.text('6/20'), findsOneWidget);
+    expect(find.text('6 / 20'), findsOneWidget);
     expect(tester.widget<IconButton>(previous).onPressed, isNull);
     for (final page in [7, 8]) {
       await tester.tap(next);
       await tester.pumpAndSettle();
-      expect(find.text('$page/20'), findsOneWidget);
+      expect(find.text('$page / 20'), findsOneWidget);
     }
     expect(tester.widget<IconButton>(next).onPressed, isNull);
     await tester.pumpWidget(const SizedBox());
@@ -230,13 +243,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(
-        find.descendant(
-          of: find.byType(ListView),
-          matching: find.text('ホーム'),
-        ),
-        findsWidgets,
-      );
+      expect(find.text('ホーム'), findsWidgets);
       expect(find.text('あなたのライブラリ'), findsNothing);
       expect(find.text('読みかけの作品へ、すぐに。'), findsNothing);
       expect(find.text('最近追加'), findsWidgets);
@@ -253,7 +260,7 @@ void main() {
       expect(find.byType(InspectorPane), findsOneWidget);
       await tester.tap(find.byTooltip('詳細を閉じる'));
       await tester.pumpAndSettle();
-      if (width >= 980) {
+      if (width >= 1200) {
         await tester.tap(find.text('ギャラリー'));
       } else {
         await tester.tap(find.byType(NavigationDestination).at(1));
@@ -269,6 +276,89 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });
+  }
+  for (final (width, scale, brightness) in [
+    (320.0, 1.0, Brightness.light),
+    (320.0, 2.0, Brightness.dark),
+    (600.0, 1.0, Brightness.dark),
+    (600.0, 2.0, Brightness.light),
+    (840.0, 1.0, Brightness.light),
+    (840.0, 2.0, Brightness.dark),
+    (1200.0, 1.0, Brightness.light),
+    (1200.0, 2.0, Brightness.light),
+  ]) {
+    testWidgets(
+      'every main screen fits at $width scale $scale ${brightness.name}',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await loadUiReviewFonts(tester);
+        final key = GlobalKey();
+        final repo = _LibraryRepository();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAppTheme(
+              fontFamily: captureUiReview ? 'ReviewFont' : null,
+              brightness: brightness,
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: RepaintBoundary(key: key, child: child!),
+            ),
+            home: GalleryGridPage(
+              repo: repo,
+              tagService: _Tags(),
+              hostServerService: _Host(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => precacheImage(
+            MemoryImage(repo.bytes),
+            tester.element(find.byType(GalleryGridPage)),
+          ),
+        );
+        final rail = find.byType(NavigationRail);
+        final tabs = find.byType(NavigationBar);
+        expect(tabs, width < 600 ? findsOneWidget : findsNothing);
+        expect(
+          rail,
+          width >= 600 && width < 1200 ? findsOneWidget : findsNothing,
+        );
+        // The search page is left out because opening it calls an outside site.
+        for (final (name, label) in [
+          ('home', 'ホーム'),
+          ('gallery', 'ギャラリー'),
+          ('browse', 'PDF一覧'),
+          ('menu', 'メニュー'),
+        ]) {
+          final area = width < 600
+              ? tabs
+              : width < 1200
+              ? rail
+              : find.byType(ListTile);
+          await tester.tap(
+            find.descendant(of: area, matching: find.text(label)).first,
+          );
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: name);
+          await saveUiReview(
+            tester,
+            key,
+            'fit_${name}_${width.toInt()}_${scale.toInt()}x',
+          );
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
   }
   for (final scale in [1.0, 2.0]) {
     for (final width in [360.0, 1280.0]) {
@@ -340,23 +430,19 @@ void main() {
             );
             await tester.tap(find.byTooltip('詳細を閉じる'));
           } else {
-            expect(find.text('付与済みタグ'), findsOneWidget);
-            await tester.tap(find.text('閲覧'));
+            expect(find.text('タグ'), findsOneWidget);
+            await tester.tap(find.text('読む'));
           }
           await tester.pumpAndSettle();
-          if (width >= 980) {
-            await tester.tap(find.byTooltip('フルスクリーン'));
-          } else {
-            await tester.tap(find.byTooltip('その他の操作'));
-            await tester.pumpAndSettle();
-            await tester.tap(find.text('フルスクリーン'));
-          }
+          await tester.tap(find.byTooltip('フルスクリーン'));
           await tester.pumpAndSettle();
           expect(find.byType(AppBar), findsNothing);
           await tester.tap(find.byTooltip('フルスクリーン解除'));
           await tester.pumpAndSettle();
           expect(find.byType(AppBar), findsOneWidget);
-          await tester.tap(find.byTooltip('閲覧設定・フォルダ'));
+          await tester.tap(find.byTooltip('その他の操作'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('閲覧設定・フォルダ'));
           await tester.pumpAndSettle();
           expect(find.text('見開き表示 (ON/OFF)'), findsOneWidget);
           expect(tester.takeException(), isNull);
@@ -365,5 +451,57 @@ void main() {
         },
       );
     }
+  }
+  for (final width in [320.0, 1280.0]) {
+    testWidgets('pages without a picture can be loaded again at $width', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: ImageDetailPage(
+            repo: _NoThumbsRepository(),
+            tagService: _Tags(),
+            initialIndex: 0,
+            items: const [
+              MediaItem(
+                id: 'pdf',
+                displayName: 'Sample.pdf',
+                kind: MediaKind.pdf,
+                folderRaw: 'test',
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('詳細・タグ'));
+      await tester.pumpAndSettle();
+      final retry = find.byTooltip('ページ 1 を読み込み直す');
+      await tester.scrollUntilVisible(
+        retry,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(retry).shortestSide, greaterThanOrEqualTo(48));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
   }
 }

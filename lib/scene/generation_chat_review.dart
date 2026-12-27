@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/generated_media_repository.dart';
+import '../widgets/design_parts.dart';
 
 const generationReferenceRoles = {
   'character': 'キャラクター',
@@ -65,9 +67,10 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
     final label = spec['label'] as String? ?? key;
     final choices = (spec['choices'] as List?)?.cast<String>();
     if (choices != null) {
-      return DropdownButtonFormField<String>(
+      return LabeledField(label: label, child: DropdownButtonFormField<String>(
+        style: context.text.bodyLarge,
         initialValue: (_edits[key] ?? value) as String?,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(label: FieldLabel(label)),
         isExpanded: true,
         items: [
           for (final choice in choices)
@@ -77,12 +80,12 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
             ),
         ],
         onChanged: widget.enabled ? (choice) => _edits[key] = choice : null,
-      );
+      ));
     }
     final text = spec['type'] == 'text';
-    return TextFormField(
+    return LabeledField(label: label, child: TextFormField(
       initialValue: (_edits[key] ?? value)?.toString() ?? '',
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(label: FieldLabel(label)),
       enabled: widget.enabled,
       minLines: text ? 2 : 1,
       maxLines: text ? 5 : 1,
@@ -92,7 +95,7 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
           : const TextInputType.numberWithOptions(decimal: true, signed: true),
       validator: (input) => _validate(key, spec, input ?? ''),
       onChanged: (input) => _edits[key] = _parse(spec, input),
-    );
+    ));
   }
 
   @override
@@ -107,9 +110,9 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
         ? ''
         : ' · ${parameters['width']} × ${parameters['height']}';
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8),
+      margin: const EdgeInsets.symmetric(vertical: Space.x8),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(context.cardPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -120,7 +123,7 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
             if (lora != null) Text('LoRA  ${lora['lora']}（${lora['artist']}）'),
             if (techniques.isNotEmpty)
               Wrap(
-                spacing: 8,
+                spacing: Space.x8,
                 children: [
                   for (final entry in techniques.entries)
                     Chip(
@@ -148,7 +151,7 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
+                          padding: const EdgeInsets.only(bottom: Space.x4),
                           child: Text(
                             '${generationReferenceRoles[entry.key]}  ${entry.value}',
                           ),
@@ -163,7 +166,7 @@ class _GenerationChatReviewState extends State<GenerationChatReview> {
                   ])
                     if (editable[key] is GalleryJson)
                       Padding(
-                        padding: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.only(top: Space.x8),
                         child: _field(
                           key,
                           editable[key] as GalleryJson,

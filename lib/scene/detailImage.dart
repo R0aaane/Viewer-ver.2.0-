@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app/design_tokens.dart';
 import '../models/folder.dart';
 import '../models/mediaItem.dart';
 import '../models/reader_position.dart';
@@ -22,6 +23,8 @@ import '../services/item_name_service.dart';
 import '../services/pdf_range_bookmark_store.dart';
 import '../services/epub_text_extractor.dart';
 import '../widgets/controller_focusable.dart';
+import '../widgets/cover_parts.dart';
+import '../widgets/reader_controls.dart';
 import 'widgets/scene_ui.dart';
 import 'widgets/pdf_range_bookmarks.dart';
 import 'widgets/inspector_pane.dart';
@@ -29,6 +32,7 @@ import 'rename_item_dialog.dart';
 import 'image_prompt_page.dart';
 import 'generation_chat_page.dart';
 import 'TagResults.dart';
+import '../widgets/design_parts.dart';
 
 part 'image_detail_page.dart';
 part 'reader_view.dart';
@@ -38,7 +42,7 @@ part 'detail_tag_panel.dart';
 part 'detail_actions.dart';
 part 'detail_widgets.dart';
 
-class _ImageDetailPageState extends State<ImageDetailPage>
+class _ImageDetailPageState extends State<_ImageDetailView>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final AppReadingProgressService _readingProgressService =
       AppReadingProgressService();
@@ -51,6 +55,9 @@ class _ImageDetailPageState extends State<ImageDetailPage>
   late final TabController _candidateTabController;
   late final Map<_TagSuggestionTab, ScrollController>
   _candidateScrollControllers;
+
+  // The cover on the detail page, kept so that rebuilding does not reload it.
+  (String, Future<ThumbPair>)? _cover;
 
   int _page = 1;
   int _totalPages = 1;
@@ -125,10 +132,6 @@ class _ImageDetailPageState extends State<ImageDetailPage>
   bool get _canRenameCurrentItem => widget.repo.capabilities.canRename;
   String get _displayTitle =>
       ItemNameService.formatMediaTitle(_item.displayName, kind: _item.kind);
-
-  static const _uiBg = Color(0xFF111318);
-  static const _uiBar = Color(0xFF191C23);
-  static const _uiChip = Color(0xFF232730);
 
   @override
   void initState() {
@@ -286,7 +289,7 @@ class _ImageDetailPageState extends State<ImageDetailPage>
   }
 
   // --- UI: responsive sidebar (Windows/desktop friendly) ---
-  static const double _kSidebarWidth = 380;
+  static const double _kSidebarWidth = Pane.detail;
 
   @override
   Widget build(BuildContext context) {
@@ -300,13 +303,16 @@ class _ImageDetailPageState extends State<ImageDetailPage>
             await _setFullscreen(false);
             return false;
           }
-          await _popWithResult();
+          await _leaveDetail();
           return false;
         },
         child: Scaffold(
           drawer: _fullscreen ? null : _buildSidebar(),
-          backgroundColor: _uiBg,
+          backgroundColor: context.colors.bg,
           appBar: _fullscreen ? null : _buildReaderAppBar(),
+          bottomNavigationBar: _fullscreen || !_inReader || _leaving
+              ? null
+              : _buildReaderControls(),
 
           body: Stack(
             children: [
@@ -367,8 +373,8 @@ class _ImageDetailPageState extends State<ImageDetailPage>
               ),
               if (_fullscreen)
                 Positioned(
-                  top: 12,
-                  left: 12,
+                  top: Space.x12,
+                  left: Space.x12,
                   child: SafeArea(
                     child: IconButton.filledTonal(
                       tooltip: 'フルスクリーン解除',

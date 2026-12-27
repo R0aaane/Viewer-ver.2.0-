@@ -2,6 +2,8 @@
 
 part of 'detailImage.dart';
 
+const double _relatedCoverWidth = 128;
+
 extension _DetailWidgets on _ImageDetailPageState {
   String _basename(String raw) {
     if (raw.trim().isEmpty) return raw;
@@ -40,7 +42,7 @@ extension _DetailWidgets on _ImageDetailPageState {
   }
 
   bool _isWideLayout(BuildContext context) =>
-      MediaQuery.of(context).size.width >= 980;
+      MediaQuery.sizeOf(context).width >= Breakpoint.xlarge;
 
   void _closeSidebar() {
     // Drawer陦ｨ遉ｺ譎ゅ・縺ｿ髢峨§繧具ｼ医ョ繧ｹ繧ｯ繝医ャ繝励・蟶ｸ險ｭ繧ｵ繧､繝峨ヰ繝ｼ縺ｧ縺ｯ pop 縺励↑縺・ｼ・
@@ -61,12 +63,21 @@ extension _DetailWidgets on _ImageDetailPageState {
             child: InspectorPane(
               title: '詳細・タグ',
               onClose: () => setState(() => _showInspector = false),
-              child: _buildDetail(),
+              child: _buildDetail(inPane: true),
             ),
           ),
         ],
       ],
     );
+  }
+
+  /// From the details back to the page being read, and from there to the list.
+  Future<void> _leaveDetail() async {
+    if (_inReader) {
+      await _popWithResult();
+    } else {
+      _tab.animateTo(0);
+    }
   }
 
   void _toggleInspector() {
@@ -82,29 +93,23 @@ extension _DetailWidgets on _ImageDetailPageState {
     final wide = _isWideLayout(context);
     return AppBar(
       title: Text(
-        widget.rangeBookmark?.title ?? _displayTitle,
+        _inReader ? widget.rangeBookmark?.title ?? _displayTitle : '作品の詳細',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
       leading: IconButton(
         tooltip: '戻る',
         icon: const Icon(Icons.arrow_back),
-        onPressed: _popWithResult,
+        onPressed: _leaveDetail,
       ),
       actions: [
-        Builder(
-          builder: (scaffoldContext) => IconButton(
-            tooltip: '閲覧設定・フォルダ',
-            icon: const Icon(Icons.tune_outlined),
-            onPressed: () => Scaffold.of(scaffoldContext).openDrawer(),
+        if (_inReader)
+          IconButton(
+            tooltip: '詳細・タグ',
+            onPressed: _toggleInspector,
+            isSelected: wide && _showInspector,
+            icon: const Icon(Icons.info_outline),
           ),
-        ),
-        IconButton(
-          tooltip: '詳細・タグ',
-          onPressed: _toggleInspector,
-          isSelected: wide && _showInspector,
-          icon: const Icon(Icons.info_outline),
-        ),
         if (wide) ...[
           IconButton(
             tooltip: _isFavorite ? 'お気に入りを解除' : 'お気に入りに追加',
@@ -113,25 +118,13 @@ extension _DetailWidgets on _ImageDetailPageState {
           ),
           if (_isPdf)
             IconButton(
-              tooltip: _isBookmarked ? 'しおりを外す' : 'しおりを挟む',
-              onPressed: _toggleBookmark,
-              icon: Icon(
-                _isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-              ),
-            ),
-          if (_isPdf)
-            IconButton(
               tooltip: addPdfRangeBookmarkLabel,
               onPressed: _resolvedPdfPageCount == null ? null : _addRangeBookmark,
               icon: const Icon(Icons.bookmark_add_outlined),
             ),
-          IconButton(
-            tooltip: 'フルスクリーン',
-            onPressed: _toggleFullscreen,
-            icon: const Icon(Icons.fullscreen),
-          ),
         ],
-        PopupMenuButton<_DetailMenuAction>(
+        Builder(
+          builder: (scaffoldContext) => PopupMenuButton<_DetailMenuAction>(
           tooltip: 'その他の操作',
           onSelected: (action) {
             switch (action) {
@@ -145,8 +138,10 @@ extension _DetailWidgets on _ImageDetailPageState {
                 _toggleBookmark();
               case _DetailMenuAction.rangeBookmark:
                 _addRangeBookmark();
-              case _DetailMenuAction.fullscreen:
-                _toggleFullscreen();
+              case _DetailMenuAction.rename:
+                _renameCurrentItem();
+              case _DetailMenuAction.settings:
+                Scaffold.of(scaffoldContext).openDrawer();
               case _DetailMenuAction.delete:
                 _deleteCurrentItemWithWarning();
               case _DetailMenuAction.deletePdfPage:
@@ -154,6 +149,15 @@ extension _DetailWidgets on _ImageDetailPageState {
             }
           },
           itemBuilder: (_) => [
+            const PopupMenuItem(
+              value: _DetailMenuAction.settings,
+              child: Text('閲覧設定・フォルダ'),
+            ),
+            if (_canRenameCurrentItem)
+              const PopupMenuItem(
+                value: _DetailMenuAction.rename,
+                child: Text('名前を変更'),
+              ),
             if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows &&
                 (_isPdf || _item.kind == MediaKind.image))
               const PopupMenuItem(
@@ -181,10 +185,6 @@ extension _DetailWidgets on _ImageDetailPageState {
                   enabled: _resolvedPdfPageCount != null,
                   child: const Text(addPdfRangeBookmarkLabel),
                 ),
-              const PopupMenuItem(
-                value: _DetailMenuAction.fullscreen,
-                child: Text('フルスクリーン'),
-              ),
             ],
             if (_canDeleteFromLibrary) ...[
               if (_isPdf && widget.repo.capabilities.canEditPdfPages)
@@ -198,69 +198,21 @@ extension _DetailWidgets on _ImageDetailPageState {
               ),
             ],
           ],
+          ),
         ),
       ],
-      bottom: PreferredSize(
-        preferredSize: Size.fromHeight(_inReader ? (wide ? 56 : 104) : 48),
-        child: wide && _inReader
-            ? SizedBox(
-                height: 56,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _topReaderControls(),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 260,
-                      child: TabBar(
-                        controller: _tab,
-                        tabs: const [
-                          Tab(text: '閲覧'),
-                          Tab(text: '詳細'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_inReader)
-                    SizedBox(
-                      height: 56,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _topReaderControls(),
-                      ),
-                    ),
-                  TabBar(
-                    controller: _tab,
-                    tabs: const [
-                      Tab(text: '閲覧'),
-                      Tab(text: '詳細'),
-                    ],
-                  ),
-                ],
-              ),
-      ),
     );
   }
 
   Widget _sidebarHeader() {
     final title = _displayTitle;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      padding: const EdgeInsets.fromLTRB(Space.x16, Space.x16, Space.x16, Space.x12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('詳細メニュー', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 4),
+          const SizedBox(height: Space.x4),
           Text(
             title,
             maxLines: 2,
@@ -274,11 +226,11 @@ extension _DetailWidgets on _ImageDetailPageState {
 
   Widget _sidebarSectionLabel(String text) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      padding: const EdgeInsets.fromLTRB(Space.x16, Space.x16, Space.x16, Space.x8),
       child: Text(
         text,
         style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
+          color: Theme.of(context).colorScheme.secondary,
         ),
       ),
     );
@@ -297,7 +249,8 @@ extension _DetailWidgets on _ImageDetailPageState {
         ),
         ListTile(
           title: const Text('ページの読み方向'),
-          trailing: DropdownButton<_ReadingDirection>(
+          trailing: SelectBox(child: DropdownButton<_ReadingDirection>(
+            style: context.text.bodyLarge,
             value: _readingDirection,
             items: const [
               DropdownMenuItem(
@@ -312,7 +265,7 @@ extension _DetailWidgets on _ImageDetailPageState {
             onChanged: (value) {
               if (value != null) _setReadingDirection(value);
             },
-          ),
+          )),
         ),
         const Divider(),
         _sidebarSectionLabel('フォルダ'),
@@ -349,484 +302,232 @@ extension _DetailWidgets on _ImageDetailPageState {
   Drawer _buildSidebar() =>
       Drawer(child: SafeArea(child: _buildSidebarListView()));
 
-  Widget _buildDetail() {
+  Widget _buildDetail({bool inPane = false}) {
     final item = _item;
 
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(child: _buildDetailHeader(item)),
-          if (_isPdf) ...[
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-            _buildPdfThumbGrid(item),
-          ] else
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: Text(
-                  '画像はサムネイル一覧がありません',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailHeader(MediaItem item) {
-    return _buildModernDetailHeader(item);
-    // ignore: dead_code
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _infoRow('種別', ItemNameService.kindLabel(item)),
-        const SizedBox(height: 8),
-        if (_isPdf) _infoRow('ページ', '$_totalPages'),
-        const SizedBox(height: 8),
-        _infoRow('フォルダ', _basename(item.folderRaw)),
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(
-              width: 64,
-              child: Text('名前', style: TextStyle(color: Colors.white70)),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: SelectableText(
-                ItemNameService.formatMediaTitle(
-                  item.displayName,
-                  kind: item.kind,
-                ),
-                style: const TextStyle(color: Colors.white),
-              ),
-            ),
-            if (_canRenameCurrentItem)
-              IconButton(
-                tooltip: '名前を変更',
-                icon: const Icon(Icons.edit, color: Colors.white),
-                onPressed: _renameCurrentItem,
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, c) {
-            final narrow = c.maxWidth < 520;
-
-            final categoryField = DropdownButtonHideUnderline(
-              child: DropdownButton<TagCategory>(
-                value: _tagController.selectedCategory,
-                isDense: true,
-                items: const [
-                  DropdownMenuItem(
-                    value: TagCategory.artist,
-                    child: Text('作家'),
-                  ),
-                  DropdownMenuItem(
-                    value: TagCategory.series,
-                    child: Text('シリーズ'),
-                  ),
-                  DropdownMenuItem(
-                    value: TagCategory.mediaType,
-                    child: Text('メディア種別'),
-                  ),
-                  DropdownMenuItem(
-                    value: TagCategory.character,
-                    child: Text('キャラ'),
-                  ),
-                  DropdownMenuItem(value: TagCategory.free, child: Text('自由')),
-                ],
-                onChanged: (v) async {
-                  if (v == null) return;
-                  setState(() => _tagController.selectedCategory = v);
-                  await _loadMasterTags();
-                },
-              ),
-            );
-
-            final inputField = TextField(
-              controller: _tagController.tagCtrl,
-              decoration: const InputDecoration(
-                hintText: 'タグ名を入力 / 空白は不可',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _addTagFromUi(),
-            );
-
-            final addButton = FilledButton.icon(
-              onPressed: _addTagFromUi,
-              icon: const Icon(Icons.add),
-              label: const Text('追加'),
-            );
-
-            if (!narrow) {
-              return Row(
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: categoryField,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: inputField),
-                  const SizedBox(width: 8),
-                  addButton,
-                ],
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                categoryField,
-                const SizedBox(height: 8),
-                Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final insets = inPane
+            ? const EdgeInsets.all(Space.x16)
+            : context.pageInsets(constraints.maxWidth);
+        return CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(child: _buildDetailHero(item)),
+            SliverPadding(
+              padding: _isPdf ? insets.copyWith(bottom: 0) : insets,
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: inputField),
-                    const SizedBox(width: 8),
-                    addButton,
+                    _buildDetailActions(inPane: inPane),
+                    const SizedBox(height: Space.x16),
+                    _buildRatingSection(),
+                    const SizedBox(height: Space.x24),
+                    _buildAssignedTagsSection(),
+                    if (_tagEditMode) ...[
+                      const SizedBox(height: Space.x24),
+                      _buildCandidateTagsSection(),
+                    ],
+                    if (_tags.isNotEmpty || _relatedItemsLoading) ...[
+                      const SizedBox(height: Space.x24),
+                      _buildRelatedItemsSection(),
+                    ],
+                    if (_isPdf) ...[
+                      const SizedBox(height: Space.x24),
+                      const SectionTitle('ページ'),
+                    ],
                   ],
                 ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 10),
-        if (_tagsLoading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: LinearProgressIndicator(),
-          ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in _tags)
-              InputChip(
-                label: Text(
-                  '#${t.tag.name}',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                backgroundColor: _ImageDetailPageState._uiChip,
-                deleteIconColor: Colors.white70,
-                onDeleted: () => _removeTagFromUi(t),
               ),
-            if (_tags.isEmpty && !_tagsLoading)
-              const Text(
-                'タグはまだありません。',
-                style: TextStyle(color: Colors.white70),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            const Text('タグ候補（このカテゴリ）'),
-            const SizedBox(width: 8),
-            if (_masterLoading)
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            const Spacer(),
-            IconButton(
-              tooltip: '再読み込み',
-              onPressed: () => _loadMasterTags(
-                contains: _tagController.masterFilterCtrl.text,
-              ),
-              icon: const Icon(Icons.refresh),
             ),
+            if (_isPdf)
+              SliverPadding(
+                padding: insets.copyWith(top: 0),
+                sliver: _buildPdfThumbGrid(item),
+              ),
           ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 44,
-          child: TextField(
-            controller: _tagController.masterFilterCtrl,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: '候補を絞り込み（部分一致）',
-              border: const OutlineInputBorder(),
-              isDense: true,
-              suffixIcon: (_tagController.masterFilterCtrl.text.trim().isEmpty)
-                  ? null
-                  : IconButton(
-                      tooltip: 'クリア',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _tagController.masterFilterCtrl.clear();
-                        _loadMasterTags();
-                        setState(() {});
-                      },
+        );
+      },
+    );
+  }
+
+  Widget _buildDetailHero(MediaItem item) {
+    if (_cover?.$1 != item.id) {
+      _cover = (item.id, widget.repo.readThumbPair(item, maxWidth: 720));
+    }
+    return FutureBuilder<ThumbPair>(
+      future: _cover!.$2,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data?.front;
+        final image = bytes == null ? null : MemoryImage(bytes);
+        return Stack(
+          children: [
+            Positioned.fill(child: CoverBackdrop(image: image)),
+            Padding(
+              padding: const EdgeInsets.all(Space.x16),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 304,
+                    width: double.infinity,
+                    child: Center(
+                      child: image != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(Corner.x8),
+                              child: Image(
+                                image: image,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                              ),
+                            )
+                          : snapshot.hasError
+                          ? Icon(
+                              item.kind == MediaKind.epub
+                                  ? Icons.menu_book_outlined
+                                  : Icons.broken_image_outlined,
+                              color: Scrim.text,
+                            )
+                          : const CircularProgressIndicator(),
                     ),
+                  ),
+                  const SizedBox(height: Space.x16),
+                  Semantics(
+                    header: true,
+                    child: SelectableText(
+                      ItemNameService.formatMediaTitle(
+                        item.displayName,
+                        kind: item.kind,
+                      ),
+                      textAlign: TextAlign.center,
+                      style: context.text.titleLarge,
+                    ),
+                  ),
+                  const SizedBox(height: Space.x4),
+                  Text(
+                    [
+                      ItemNameService.kindLabel(item),
+                      if (_isPdf) '$_totalPagesページ',
+                      _basename(item.folderRaw),
+                    ].join(' · '),
+                    textAlign: TextAlign.center,
+                    style: context.text.bodySmall?.copyWith(color: Scrim.text),
+                  ),
+                ],
+              ),
             ),
-            onChanged: (v) {
-              _loadMasterTags(contains: v);
-              setState(() {});
-            },
-          ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in _masterTags)
-              ActionChip(
-                label: Text('#${t.tag.name}'),
-                onPressed: () => _addExistingMasterTag(t),
-              ),
-            if (_masterTags.isEmpty && !_masterLoading)
-              const Text('タグ候補がありません。追加するとここに表示されます。'),
           ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDetailActions({required bool inPane}) {
+    final favorite = OutlinedButton.icon(
+      onPressed: _toggleFavorite,
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: Space.x12),
+      ),
+      icon: Icon(
+        _isFavorite ? Icons.star : Icons.star_border,
+        color: context.colors.rating,
+      ),
+      label: Text(_isFavorite ? 'お気に入り済み' : 'お気に入り'),
+    );
+    // Beside the reader the work is already open.
+    if (inPane) return favorite;
+    return ActionPair(
+      FilledButton.icon(
+        onPressed: () => _tab.animateTo(0),
+        icon: const Icon(Icons.play_arrow_rounded),
+        label: const Text('読む'),
+      ),
+      favorite,
+    );
+  }
+
+  Widget _buildRatingSection() => Wrap(
+    spacing: Space.x8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(right: Space.x8),
+        child: Text('評価', style: context.text.titleSmall),
+      ),
+      for (final value in const [3, 4, 5])
+        ChoiceChip(
+          label: Text('$value'),
+          selected: _rating == value,
+          showCheckmark: false,
+          avatar: Icon(
+            _rating == value ? Icons.star : Icons.star_border,
+            size: IconSize.x16,
+            color: context.colors.rating,
+          ),
+          onSelected: (_) => _setRating(value),
         ),
-      ],
-    );
-  }
-
-  Widget _buildModernDetailHeader(MediaItem item) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildCompactMetadataCard(item),
-        const SizedBox(height: 12),
-        _buildRatingSection(),
-        if (_tags.isNotEmpty || _relatedItemsLoading) ...[
-          const SizedBox(height: 12),
-          _buildRelatedItemsSection(),
-        ],
-        const SizedBox(height: 12),
-        _buildAssignedTagsSection(),
-        const SizedBox(height: 12),
-        _buildCandidateTagsSection(),
-      ],
-    );
-  }
-
-  Widget _buildCompactMetadataCard(MediaItem item) {
-    final title = ItemNameService.formatMediaTitle(
-      item.displayName,
-      kind: item.kind,
-    );
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: SelectableText(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (_canRenameCurrentItem)
-                IconButton(
-                  tooltip: '名前を変更',
-                  icon: const Icon(Icons.edit, color: Colors.white),
-                  onPressed: _renameCurrentItem,
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildMetaPill(
-                icon: item.kind == MediaKind.pdf
-                    ? Icons.picture_as_pdf_outlined
-                    : Icons.image_outlined,
-                label: ItemNameService.kindLabel(item),
-              ),
-              if (_isPdf)
-                _buildMetaPill(
-                  icon: Icons.menu_book_outlined,
-                  label: '$_totalPages ページ',
-                ),
-              _buildMetaPill(
-                icon: Icons.folder_outlined,
-                label: _basename(item.folderRaw),
-              ),
-              _buildMetaPill(
-                icon: Icons.sell_outlined,
-                label: '${_tags.length} タグ',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMetaPill({required IconData icon, required String label}) {
-    return _DetailMetaPill(icon: icon, label: label);
-  }
-
-  Widget _buildRatingSection() {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.star_rate_rounded, color: scheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '評価',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              IconButton(
-                tooltip: '評価をクリア',
-                onPressed: _rating == null ? null : () => _setRating(null),
-                icon: const Icon(Icons.clear),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final value in const [3, 4, 5])
-                ChoiceChip(
-                  label: Text('$value'),
-                  selected: _rating == value,
-                  avatar: Icon(
-                    _rating == value ? Icons.star : Icons.star_border,
-                    size: 16,
-                  ),
-                  onSelected: (_) => _setRating(value),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+      if (_rating != null)
+        IconButton(
+          tooltip: '評価をクリア',
+          onPressed: () => _setRating(null),
+          icon: const Icon(Icons.clear),
+        ),
+    ],
+  );
 
   Widget _buildRelatedItemsSection() {
     if (_relatedItemsLoading) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: Center(child: CircularProgressIndicator()),
+        padding: EdgeInsets.symmetric(vertical: Space.x12),
+        child: SkeletonList(count: 2, label: '関連作品を読み込み中'),
       );
     }
     if (_relatedItems.isEmpty) return const SizedBox.shrink();
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.auto_awesome_outlined, color: Colors.amber),
-              SizedBox(width: 8),
-              Text('関連する蔵書', style: TextStyle(color: Colors.white)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 190,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _relatedItems.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                final related = _relatedItems[index];
-                return SizedBox(
-                  width: 120,
-                  child: Material(
-                    color: _ImageDetailPageState._uiChip,
-                    borderRadius: BorderRadius.circular(10),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => _openRelatedItem(related),
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: FutureBuilder<ThumbPair>(
-                                future: widget.repo.readThumbPair(
-                                  related,
-                                  maxWidth: 240,
-                                ),
-                                builder: (context, snapshot) {
-                                  if (!snapshot.hasData) {
-                                    return const Center(
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    );
-                                  }
-                                  return Image.memory(
-                                    snapshot.data!.front,
-                                    fit: BoxFit.cover,
-                                    gaplessPlayback: true,
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Text(
-                              ItemNameService.formatMediaTitle(
-                                related.displayName,
-                                kind: related.kind,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('関連する蔵書'),
+        SizedBox(
+          height: CoverTile.heightOf(context, _relatedCoverWidth),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: _relatedItems.length,
+            separatorBuilder: (_, _) => const SizedBox(width: Space.x12),
+            itemBuilder: (context, index) {
+              final related = _relatedItems[index];
+              return SizedBox(
+                width: _relatedCoverWidth,
+                child: CoverTile(
+                  title: ItemNameService.formatMediaTitle(
+                    related.displayName,
+                    kind: related.kind,
                   ),
-                );
-              },
-            ),
+                  subtitle: ItemNameService.kindLabel(related),
+                  onTap: () => _openRelatedItem(related),
+                  cover: FutureBuilder<ThumbPair>(
+                    future: widget.repo.readThumbPair(related, maxWidth: 240),
+                    builder: (context, snapshot) => snapshot.hasData
+                        ? Image.memory(
+                            snapshot.data!.front,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                          )
+                        : ColoredBox(
+                            color: context.colors.surface,
+                            child: Icon(
+                              snapshot.hasError
+                                  ? Icons.broken_image_outlined
+                                  : Icons.image_outlined,
+                            ),
+                          ),
+                  ),
+                ),
+              );
+            },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -849,53 +550,7 @@ extension _DetailWidgets on _ImageDetailPageState {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('関連作品を開けませんでした: $error')));
+      ).showSnackBar(errorSnackBar('関連作品を開けませんでした: $error'));
     }
-  }
-
-  Widget _infoRow(String k, String v) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 64,
-          child: Text(k, style: const TextStyle(color: Colors.white70)),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: SelectableText(v, style: const TextStyle(color: Colors.white)),
-        ),
-      ],
-    );
-  }
-}
-
-class _DetailMetaPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _DetailMetaPill({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: _ImageDetailPageState._uiChip,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: Colors.white70),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
-          ),
-        ],
-      ),
-    );
   }
 }

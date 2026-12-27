@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../../../../app/design_tokens.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../domain/models/save_location_type.dart';
 import '../../../../domain/models/saved_media_record.dart';
@@ -33,26 +34,23 @@ class SavedMediaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final previewFile = File(record.previewFilePath);
     final image = ClipRRect(
-      borderRadius: BorderRadius.circular(isGrid ? 18 : 16),
+      borderRadius: BorderRadius.circular(Corner.x12),
       child: AspectRatio(
         aspectRatio: isGrid ? 1 : 1.15,
         child: previewFile.existsSync()
             ? Image.file(previewFile, fit: BoxFit.cover)
             : record.imageUrl.startsWith('http')
             ? Image.network(record.imageUrl, fit: BoxFit.cover)
-            : const ColoredBox(
-                color: Color(0xFFE5E7EB),
+            : ColoredBox(
+                color: context.colors.surface,
                 child: Icon(Icons.image_not_supported_outlined),
               ),
       ),
     );
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return InkWell(
+        borderRadius: BorderRadius.circular(Corner.x12),
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
           child: isGrid
               ? _GridBody(
                   record: record,
@@ -70,8 +68,6 @@ class SavedMediaCard extends StatelessWidget {
                   onOpenPost: onOpenPost,
                   onDelete: onDelete,
                 ),
-        ),
-      ),
     );
   }
 }
@@ -104,27 +100,20 @@ class _GridBody extends StatelessWidget {
             children: [
               Positioned.fill(child: image),
               Positioned(
-                top: 8,
-                right: 8,
+                top: Space.x4,
+                right: Space.x4,
                 child: IconButton.filledTonal(
-                  visualDensity: compactMode
-                      ? VisualDensity.compact
-                      : VisualDensity.standard,
-                  constraints: BoxConstraints.tightFor(
-                    width: compactMode ? 34 : 40,
-                    height: compactMode ? 34 : 40,
-                  ),
                   onPressed: onToggleFavorite,
                   icon: Icon(
                     record.favorite ? Icons.favorite : Icons.favorite_border,
-                    size: compactMode ? 18 : 20,
+                    size: IconSize.x20,
                   ),
                 ),
               ),
             ],
           ),
         ),
-        SizedBox(height: compactMode ? 8 : 12),
+        SizedBox(height: compactMode ? Space.x8 : Space.x12),
         _AuthorNameButton(
           name: record.authorName,
           onPressed: onOpenCreatorSearch,
@@ -140,7 +129,7 @@ class _GridBody extends StatelessWidget {
         ),
         CreatorSiteBadges(record: record, compact: compactMode),
         if (!compactMode) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Text(
             DateFormatter.shortDateTime(record.savedAt),
             maxLines: 1,
@@ -149,36 +138,27 @@ class _GridBody extends StatelessWidget {
           ),
         ],
         if (!compactMode && record.tags.isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.x8),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: record.tags
                 .take(2)
                 .map((tag) {
                   return Chip(
                     label: Text('#$tag', overflow: TextOverflow.ellipsis),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   );
                 })
                 .toList(growable: false),
           ),
         ],
-        SizedBox(height: compactMode ? 4 : 8),
+        SizedBox(height: compactMode ? Space.x4 : Space.x8),
         Align(
           alignment: Alignment.centerRight,
           child: IconButton(
-            visualDensity: compactMode
-                ? VisualDensity.compact
-                : VisualDensity.standard,
-            constraints: BoxConstraints.tightFor(
-              width: compactMode ? 32 : 40,
-              height: compactMode ? 32 : 40,
-            ),
             padding: EdgeInsets.zero,
             onPressed: onOpenPost,
-            icon: Icon(Icons.open_in_new_rounded, size: compactMode ? 18 : 22),
+            icon: Icon(Icons.open_in_new_rounded, size: IconSize.x20),
             tooltip: 'Open post',
           ),
         ),
@@ -210,7 +190,7 @@ class _ListBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(width: 180, child: image),
-        const SizedBox(width: 16),
+        const SizedBox(width: Space.x16),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -227,7 +207,7 @@ class _ListBody extends StatelessWidget {
                           onPressed: onOpenCreatorSearch,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: Space.x4),
                         Text('@${record.authorUsername}'),
                         CreatorSiteBadges(record: record),
                       ],
@@ -243,20 +223,20 @@ class _ListBody extends StatelessWidget {
                 ],
               ),
               if (record.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 Text(record.text, maxLines: 3, overflow: TextOverflow.ellipsis),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               Text(
                 'Saved: ${DateFormatter.shortDateTime(record.savedAt)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               Text(
                 'Location: ${_saveLocationLabel(record.saveLocationType)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               Text(
                 record.localSavedPath,
                 maxLines: 2,
@@ -264,31 +244,33 @@ class _ListBody extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (record.tags.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: Space.x8,
+                  runSpacing: Space.x8,
                   children: record.tags
                       .map((tag) {
                         return Chip(
                           label: Text('#$tag'),
-                          visualDensity: VisualDensity.compact,
                         );
                       })
                       .toList(growable: false),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: [
-                  FilledButton.tonalIcon(
+                  OutlinedButton.icon(
                     onPressed: onOpenPost,
                     icon: const Icon(Icons.open_in_new_rounded),
                     label: const Text('Open post'),
                   ),
-                  FilledButton.tonalIcon(
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: context.colors.danger,
+                    ),
                     onPressed: onDelete,
                     icon: const Icon(Icons.delete_outline_rounded),
                     label: const Text('Delete'),
@@ -328,18 +310,18 @@ class _AuthorNameButton extends StatelessWidget {
     return Tooltip(
       message: 'Search creator',
       child: InkWell(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(Corner.x8),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: Space.x4),
           child: Text(
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: style?.copyWith(
-              color: colorScheme.primary,
+              color: colorScheme.secondary,
               decoration: TextDecoration.underline,
-              decorationColor: colorScheme.primary,
+              decorationColor: colorScheme.secondary,
             ),
           ),
         ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
+
 class ControllerFocusable extends StatefulWidget {
   final Widget child;
   final VoidCallback? onPressed;
@@ -68,7 +70,7 @@ class _ControllerFocusableState extends State<ControllerFocusable> {
         context,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : const Duration(milliseconds: 120),
+            : Motion.press,
         curve: Curves.easeOut,
       );
     });
@@ -76,30 +78,22 @@ class _ControllerFocusableState extends State<ControllerFocusable> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final borderRadius = widget.borderRadius ?? BorderRadius.circular(14);
+    final borderRadius = widget.borderRadius ?? BorderRadius.circular(Corner.x12);
 
     final decoratedChild =
         widget.builder?.call(context, _focused, widget.child) ??
         AnimatedContainer(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : const Duration(milliseconds: 120),
-          decoration: BoxDecoration(
+              : Motion.press,
+          // The ring sits outside the child, so focusing never moves content.
+          foregroundDecoration: BoxDecoration(
             borderRadius: borderRadius,
             border: Border.all(
-              color: _focused ? scheme.primary : Colors.transparent,
-              width: _focused ? 2.2 : 2.2,
+              color: _focused ? context.colors.primaryText : Colors.transparent,
+              width: 2,
+              strokeAlign: 3,
             ),
-            boxShadow: _focused
-                ? <BoxShadow>[
-                    BoxShadow(
-                      color: scheme.primary.withValues(alpha: 0.18),
-                      blurRadius: 18,
-                      spreadRadius: 1,
-                    ),
-                  ]
-                : const <BoxShadow>[],
           ),
           child: widget.child,
         );

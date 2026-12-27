@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart' as mobile_webview;
 import 'package:webview_windows/webview_windows.dart' as windows_webview;
 
+import '../app/design_tokens.dart';
+import '../widgets/design_parts.dart';
+
 class UrlImportBrowserPage extends StatefulWidget {
   final String? initialUrl;
 
@@ -872,7 +875,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
             setState(() {
               tab.loading = false;
             });
-            _showSnackBar('ページを開けませんでした: ${error.description}');
+            _showSnackBar('ページを開けませんでした: ${error.description}', error: true);
           },
         ),
       )
@@ -1004,7 +1007,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
           setState(() {
             tab.loading = false;
           });
-          _showSnackBar('ページを開けませんでした: $status');
+          _showSnackBar('ページを開けませんでした: $status', error: true);
         }),
       );
 
@@ -1207,13 +1210,15 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
     _showSnackBar(_adBlockEnabled ? '簡易広告ブロックを有効にしました' : '簡易広告ブロックを無効にしました');
   }
 
-  void _showSnackBar(String message) {
+  void _showSnackBar(String message, {bool error = false}) {
     if (!mounted) {
       return;
     }
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(
+      error ? errorSnackBar(message) : SnackBar(content: Text(message)),
+    );
   }
 
   void _handleBrowserMessage(dynamic rawMessage, {_BrowserTabState? tab}) {
@@ -1620,12 +1625,12 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
 
   Widget _buildTabStrip() {
     return SizedBox(
-      height: 48,
+      height: context.chipRowHeight,
       child: Row(
         children: [
           Expanded(
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: Space.x16),
               scrollDirection: Axis.horizontal,
               itemBuilder: (context, index) {
                 final tab = _tabs[index];
@@ -1635,7 +1640,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                   showCheckmark: false,
                   avatar: Icon(
                     selected ? Icons.radio_button_checked : Icons.public,
-                    size: 18,
+                    size: IconSize.x20,
                   ),
                   label: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 180),
@@ -1647,12 +1652,10 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                   ),
                   onPressed: () => _selectTab(index),
                   onDeleted: _tabs.length > 1 ? () => _closeTab(index) : null,
-                  deleteIcon: const Icon(Icons.close, size: 18),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
+                  deleteIcon: const Icon(Icons.close, size: IconSize.x20),
                 );
               },
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: Space.x8),
               itemCount: _tabs.length,
             ),
           ),
@@ -1661,7 +1664,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
             icon: const Icon(Icons.add),
             tooltip: '新しいタブ',
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Space.x8),
         ],
       ),
     );
@@ -1673,7 +1676,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
       if (tab.windowsUnavailableReason != null) {
         return Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(Space.x24),
             child: Text(
               tab.windowsUnavailableReason!,
               textAlign: TextAlign.center,
@@ -1740,7 +1743,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
         body: const SafeArea(
           child: Center(
             child: Padding(
-              padding: EdgeInsets.all(24),
+              padding: EdgeInsets.all(Space.x24),
               child: Text('この端末では内蔵ブラウザを利用できません。'),
             ),
           ),
@@ -1773,11 +1776,12 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
           children: [
             _buildTabStrip(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.fromLTRB(Space.x16, Space.x12, Space.x16, Space.x8),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
+                    child: LabeledField(label: 'URL', child: TextField(
                       controller: _addressController,
                       keyboardType: TextInputType.url,
                       textInputAction: TextInputAction.go,
@@ -1785,14 +1789,14 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                       onTap: _selectActiveAddressText,
                       onSubmitted: _loadAddress,
                       decoration: const InputDecoration(
-                        labelText: 'URL',
+                        label: FieldLabel('URL'),
                         hintText: 'https://kemono.su',
                         prefixIcon: Icon(Icons.language),
                       ),
-                    ),
+                    )),
                   ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
+                  const SizedBox(width: Space.x12),
+                  OutlinedButton.icon(
                     onPressed: () => _loadAddress(_addressController.text),
                     icon: const Icon(Icons.arrow_forward),
                     label: const Text('開く'),
@@ -1801,9 +1805,9 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
               ),
             ),
             SizedBox(
-              height: 44,
+              height: context.chipRowHeight,
               child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: Space.x16),
                 scrollDirection: Axis.horizontal,
                 itemBuilder: (context, index) {
                   final url = _quickLinks[index];
@@ -1811,17 +1815,17 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                   return ActionChip(
                     avatar: const Icon(
                       Icons.open_in_browser_outlined,
-                      size: 18,
+                      size: IconSize.x20,
                     ),
                     label: Text(host),
                     onPressed: () => _loadAddress(url),
                   );
                 },
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                separatorBuilder: (_, _) => const SizedBox(width: Space.x8),
                 itemCount: _quickLinks.length,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.x8),
             Expanded(child: _buildBrowserSurface()),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -1829,13 +1833,13 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                   top: BorderSide(
                     color: Theme.of(
                       context,
-                    ).colorScheme.outline.withValues(alpha: 0.14),
+                    ).colorScheme.outlineVariant,
                   ),
                 ),
               ),
               child: SafeArea(
                 top: false,
-                minimum: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                minimum: const EdgeInsets.fromLTRB(Space.x16, Space.x12, Space.x16, Space.x12),
                 child: Column(
                   children: [
                     Row(
@@ -1855,7 +1859,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                           icon: const Icon(Icons.refresh),
                           tooltip: '再読み込み',
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: Space.x8),
                         Expanded(
                           child: Text(
                             _currentUrl.isEmpty ? 'URL を開いてください' : _currentUrl,
@@ -1866,7 +1870,7 @@ class _UrlImportBrowserPageState extends State<UrlImportBrowserPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: Space.x12),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(

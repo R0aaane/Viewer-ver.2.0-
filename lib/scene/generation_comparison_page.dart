@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../app/design_tokens.dart';
 import '../repository/generated_media_repository.dart';
 
 class GenerationComparisonPage extends StatefulWidget {
@@ -60,8 +61,11 @@ class _GenerationComparisonPageState extends State<GenerationComparisonPage> {
                             child: Column(
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: Text(widget.images[id]!),
+                                  padding: const EdgeInsets.all(Space.x8),
+                                  child: Text(
+                                    widget.images[id]!,
+                                    textAlign: TextAlign.center,
+                                  ),
                                 ),
                                 Expanded(
                                   child: InteractiveViewer(
@@ -72,7 +76,13 @@ class _GenerationComparisonPageState extends State<GenerationComparisonPage> {
                                         headers: widget.repo.headers,
                                         fit: BoxFit.contain,
                                         errorBuilder: (_, _, _) => const Center(
-                                          child: Text('画像を表示できません'),
+                                          child: Padding(
+                                            padding: EdgeInsets.all(Space.x8),
+                                            child: Text(
+                                              '画像を表示できません',
+                                              textAlign: TextAlign.center,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -85,21 +95,33 @@ class _GenerationComparisonPageState extends State<GenerationComparisonPage> {
                     ),
             ),
             const Padding(
-              padding: EdgeInsets.all(8),
+              padding: EdgeInsets.all(Space.x8),
               child: Text('候補を選択（最大2枚）'),
             ),
             SizedBox(
-              height: 96,
+              height: 88,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: Space.x8),
                 itemCount: imageIds.length,
                 itemBuilder: (context, index) {
                   final id = imageIds[index];
                   return Padding(
-                    padding: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(Space.x4),
                     child: FilterChip(
-                      labelPadding: EdgeInsets.zero,
+                      padding: const EdgeInsets.all(Space.x4),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(Corner.x12)),
+                      ),
+                      showCheckmark: false,
+                      avatar: Icon(
+                        selected.contains(id)
+                            ? Icons.check_circle
+                            : Icons.circle_outlined,
+                        size: IconSize.x20,
+                      ),
+                      avatarBoxConstraints: const BoxConstraints(minWidth: 24),
                       tooltip: widget.images[id],
                       label: SizedBox(
                         width: 64,
@@ -131,7 +153,7 @@ class GenerationThumbnail extends StatelessWidget {
     future: repo.thumbnail(id),
     builder: (context, snapshot) => snapshot.hasData
         ? ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(Corner.x8),
             child: Image.memory(
               snapshot.data!,
               fit: BoxFit.cover,

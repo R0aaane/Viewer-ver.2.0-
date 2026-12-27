@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../app/design_tokens.dart';
 import '../repository/image_prompt_repository.dart';
 import '../services/image_prompt_host_service.dart';
 import '../services/local_generation_service.dart';
@@ -9,6 +10,7 @@ import '../repository/generated_media_repository.dart';
 import 'generation_jobs_page.dart';
 import 'generated_gallery_page.dart';
 import '../services/app_settings_service.dart';
+import '../widgets/design_parts.dart';
 
 const promptCategories = {
   'appearance': '容姿', 'clothing': '服装', 'expression': '表情', 'pose': 'ポーズ',
@@ -207,8 +209,9 @@ class _ImagePromptPageState extends State<ImagePromptPage> {
     final accepted = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
       title: Text(tag == null ? '英語タグを追加' : 'タグを編集'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: text, maxLength: 160, decoration: const InputDecoration(labelText: '英語のフレーズ / Danbooruタグ')),
-        DropdownButton<String>(isExpanded: true, value: selected, items: [for (final c in promptCategories.entries) DropdownMenuItem(value: c.key, child: Text(c.value))], onChanged: (v) => update(() => selected = v!)),
+        LabeledField(label: '英語のフレーズ / Danbooruタグ', child: TextField(controller: text, maxLength: 160, decoration: const InputDecoration(label: FieldLabel('英語のフレーズ / Danbooruタグ')))),
+        const SizedBox(height: Space.x24),
+        SelectBox(label: '種類', child: DropdownButton<String>(isExpanded: true, style: context.text.bodyLarge, value: selected, items: [for (final c in promptCategories.entries) DropdownMenuItem(value: c.key, child: Text(c.value))], onChanged: (v) => update(() => selected = v!))),
       ]), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         FilledButton(onPressed: () { if (text.text.trim().isNotEmpty) Navigator.pop(context, true); }, child: const Text('反映'))],
     )));
@@ -227,6 +230,11 @@ class _ImagePromptPageState extends State<ImagePromptPage> {
   @override
   void dispose() { timer?.cancel(); if (widget.repository == null) repo?.close(); prompt.dispose(); super.dispose(); }
 
+  Widget _stepButton({required bool primary, required VoidCallback? onPressed, required Widget icon, required Widget label}) =>
+    primary
+        ? FilledButton.icon(onPressed: onPressed, icon: icon, label: label)
+        : OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label);
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !dirty,
@@ -244,31 +252,33 @@ class _ImagePromptPageState extends State<ImagePromptPage> {
           if (!dirty || await confirm('再読込', '保存していない変更を破棄しますか？')) { if (mounted) { dirty = false; await initialize(); } }
         }, icon: const Icon(Icons.refresh)),
       ]),
-      bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 12, runSpacing: 8, alignment: WrapAlignment.center, children: [
-        FilledButton.icon(onPressed: loading || analyzing || openingGeneration ? null : analyze, icon: const Icon(Icons.image_search), label: const Text('この画像を解析')),
-        FilledButton.icon(onPressed: loading || analyzing || openingGeneration || prompt.text.trim().isEmpty ? null : useForGeneration,
+      // The next step is the primary one: analyse first, then generate. With
+      // large text the buttons scroll instead of covering the page.
+      bottomNavigationBar: SafeArea(child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4), child: SingleChildScrollView(padding: const EdgeInsets.all(Space.x12), child: Wrap(spacing: Space.x12, runSpacing: Space.x8, alignment: WrapAlignment.center, children: [
+        _stepButton(primary: prompt.text.trim().isEmpty, onPressed: loading || analyzing || openingGeneration ? null : analyze, icon: const Icon(Icons.image_search), label: const Text('この画像を解析')),
+        _stepButton(primary: prompt.text.trim().isNotEmpty, onPressed: loading || analyzing || openingGeneration || prompt.text.trim().isEmpty ? null : useForGeneration,
           icon: const Icon(Icons.auto_awesome), label: Text(openingGeneration ? '画像生成を準備中…' : 'このプロンプトで画像生成')),
-        FilledButton.tonalIcon(onPressed: loading || analyzing || saving || !dirty || jobId == null ? null : save, icon: const Icon(Icons.save_outlined), label: Text(saving ? '保存中…' : '結果を保存')),
+        OutlinedButton.icon(onPressed: loading || analyzing || saving || !dirty || jobId == null ? null : save, icon: const Icon(Icons.save_outlined), label: Text(saving ? '保存中…' : '結果を保存')),
         OutlinedButton.icon(onPressed: prompt.text.isEmpty ? null : () async {
           await Clipboard.setData(ClipboardData(text: prompt.text));
           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('英語プロンプトをコピーしました')));
         }, icon: const Icon(Icons.copy), label: const Text('プロンプトをコピー')),
-      ]))),
-      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1000), child: ListView(padding: const EdgeInsets.all(16), children: [
+      ])))),
+      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1000), child: ListView(padding: EdgeInsets.all(context.pageMargin), children: [
         Text('${widget.title} · ${widget.page}ページ', style: Theme.of(context).textTheme.titleLarge),
         const Text('このPCの解析ホストで手動解析します。QwenをGPUで高速解析し、ComfyUIとは順番にGPUを使用します。推定タグは誤認識を確認して編集してください。Qwenの結果には信頼度を付けず、数値はWD14のスコアを表示します。'),
-        if (preview != null) Padding(padding: const EdgeInsets.all(12), child: Image.memory(preview!, height: 180, fit: BoxFit.contain)),
+        if (preview != null) Padding(padding: const EdgeInsets.all(Space.x12), child: Image.memory(preview!, height: 180, fit: BoxFit.contain)),
         if (loading || analyzing) const LinearProgressIndicator(),
         if (loading) const Text('解析ホストと保存結果を確認中…'),
         if (stage != null) Text(_stages[stage] ?? stage!),
         if (analyzing) const Text('GPUの空き待ちやモデルの初回読み込みには時間がかかる場合があります。画面を閉じてもホストで解析を続けます。'),
-        if (error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: SelectableText(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+        if (error != null) Padding(padding: const EdgeInsets.symmetric(vertical: Space.x12), child: SelectableText(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         if (analysisSeconds != null) Text('解析時間: ${analysisSeconds!.toStringAsFixed(1)}秒（Qwen: ${execution == 'gpu' ? 'GPU' : 'CPU'} / WD14: CPU）'),
         if (dirty) const Text('未保存の変更があります'),
         for (final warning in warnings) Text('要確認: $warning'),
         if (tags.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          TextField(controller: prompt, readOnly: true, maxLines: 5, decoration: const InputDecoration(labelText: '選択タグから生成した英語プロンプト', border: OutlineInputBorder())),
+          const SizedBox(height: Space.x16),
+          LabeledField(label: '選択タグから生成した英語プロンプト', child: TextField(controller: prompt, readOnly: true, maxLines: 5, decoration: const InputDecoration(label: FieldLabel('選択タグから生成した英語プロンプト')))),
           for (final category in promptCategories.entries)
             Card(child: ExpansionTile(title: Text('${category.value}（${tags.where((t) => t['category'] == category.key).length}）'),
               leading: Switch(value: !disabled.contains(category.key), onChanged: analyzing ? null : (value) => edit(() { value ? disabled.remove(category.key) : disabled.add(category.key); })),
@@ -280,7 +290,7 @@ class _ImagePromptPageState extends State<ImagePromptPage> {
                     trailing: IconButton(tooltip: 'タグを削除', onPressed: analyzing ? null : () => edit(() => tags.remove(tag)), icon: const Icon(Icons.close))),
                 TextButton.icon(onPressed: analyzing ? null : () => editTag(null, category.key), icon: const Icon(Icons.add), label: const Text('タグを追加')),
               ])),
-        ] else if (!loading && !analyzing) const Padding(padding: EdgeInsets.all(24), child: Text('「この画像を解析」を押すと、Qwen3-VLとWD14で特徴を抽出します。')),
+        ] else if (!loading && !analyzing) const Padding(padding: EdgeInsets.all(Space.x24), child: Text('「この画像を解析」を押すと、Qwen3-VLとWD14で特徴を抽出します。')),
       ]))),
     ),
   );

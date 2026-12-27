@@ -5,7 +5,7 @@ extension _GalleryInspector on _GalleryGridPageState {
   Future<void> _inspectLibraryItem(MediaItem item) async {
     if (item.kind == MediaKind.folder) return;
     if (_page == _MainPage.gallery &&
-        MediaQuery.sizeOf(context).width >= 1180) {
+        _isWideLayout(context)) {
       setState(() => _libraryInspectedItem = item);
       return;
     }
@@ -60,10 +60,10 @@ extension _GalleryInspector on _GalleryGridPageState {
     return Row(
       children: [
         Expanded(child: body),
-        if (inspected != null && MediaQuery.sizeOf(context).width >= 1180) ...[
+        if (inspected != null && _isWideLayout(context)) ...[
           const VerticalDivider(width: 1),
           SizedBox(
-            width: 340,
+            width: Pane.detail,
             child: _libraryInspector(
               inspected,
               onClose: () => setState(() => _libraryInspectedItem = null),

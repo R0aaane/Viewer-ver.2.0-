@@ -26,22 +26,19 @@ class _HomeShelfScrollerState extends State<_HomeShelfScroller> {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 440,
-      child: Scrollbar(
+    return Scrollbar(
         controller: _controller,
         thumbVisibility: true,
         interactive: true,
         child: ListView.separated(
           controller: _controller,
-          padding: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.only(bottom: Space.x16),
           scrollDirection: Axis.horizontal,
           physics: const AlwaysScrollableScrollPhysics(),
           itemCount: widget.itemCount,
-          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          separatorBuilder: (_, _) => const SizedBox(width: Space.x12),
           itemBuilder: widget.itemBuilder,
         ),
-      ),
     );
   }
 }
@@ -58,7 +55,7 @@ class _TileShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       elevation: 2,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(Corner.x8),
       child: Center(
         child: loading ? const CircularProgressIndicator() : Icon(icon),
       ),
@@ -74,6 +71,11 @@ enum _HomeShelfKind {
   bookmarks,
   recentlyViewed,
 }
+
+const double _homeShelfCardWidth = 168;
+
+/// Wide enough for the covers that fill a phone or lead a detail pane.
+const int _heroThumbWidth = 720;
 
 extension _GalleryHomeView on _GalleryGridPageState {
   Future<Map<String, MediaItem>> _buildHomeItemLookup(
@@ -367,7 +369,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
 
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('全フォルダ検索でエラー: $e')));
+      ).showSnackBar(errorSnackBar('全フォルダ検索でエラー: $e'));
     }
   }
 
@@ -481,9 +483,8 @@ extension _GalleryHomeView on _GalleryGridPageState {
           decoration: InputDecoration(
             prefixIcon: const Icon(Icons.search),
             hintText: hintText ?? 'タイトル / #タグ / お気に入り / ☆3 / artist:xxx',
-            border: const OutlineInputBorder(),
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(vertical: Space.x12),
             suffixIcon: (_homeQuery.trim().isEmpty)
                 ? null
                 : IconButton(
@@ -516,7 +517,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
           alignment: Alignment.topLeft,
           child: Material(
             elevation: 6,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(Corner.x8),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420, maxHeight: 260),
               child: ListView.builder(
@@ -526,7 +527,6 @@ extension _GalleryHomeView on _GalleryGridPageState {
                 itemBuilder: (context, index) {
                   final value = values[index];
                   return ListTile(
-                    dense: true,
                     leading: const Icon(Icons.collections_bookmark_outlined),
                     title: Text(value),
                     onTap: () => onSelected(value),
@@ -626,19 +626,6 @@ extension _GalleryHomeView on _GalleryGridPageState {
     return values;
   }
 
-  String _homeSearchPrimaryValueForCategory(
-    MediaItem item,
-    TagCategory category, {
-    int maxValues = 2,
-    String emptyLabel = 'N/A',
-  }) {
-    final values = _homeSearchValuesForCategory(item, category);
-    if (values.isEmpty) {
-      return emptyLabel;
-    }
-    return values.take(maxValues).join(' / ');
-  }
-
   String _formatDetailedBrowseDate(DateTime? value) {
     if (value == null) {
       return '不明';
@@ -651,45 +638,45 @@ extension _GalleryHomeView on _GalleryGridPageState {
     return '${local.year}/$month/$day $hour:$minute';
   }
 
-  Widget _buildDetailedBrowseThumb(MediaItem item) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: FutureBuilder<ThumbPair>(
-        future: _getMediaThumbPair(item),
+  Widget _coverThumb(MediaItem item, {int? maxWidth, bool backdrop = false}) =>
+      FutureBuilder<ThumbPair>(
+        future: maxWidth == null
+            ? _getMediaThumbPair(item)
+            : _getMediaThumbPair(item, maxWidth: maxWidth),
         builder: (context, snap) {
-          if (snap.hasError) {
-            return Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              alignment: Alignment.center,
-              child: const Icon(Icons.broken_image_outlined),
+          final bytes = snap.data?.front;
+          if (backdrop) {
+            return CoverBackdrop(image: bytes == null ? null : MemoryImage(bytes));
+          }
+          if (bytes == null) {
+            return ColoredBox(
+              color: context.colors.surface,
+              child: Center(
+                child: Icon(
+                  snap.hasError
+                      ? Icons.broken_image_outlined
+                      : Icons.image_outlined,
+                ),
+              ),
             );
           }
-          if (!snap.hasData) {
-            return Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              alignment: Alignment.center,
-              child: const CircularProgressIndicator(strokeWidth: 2),
-            );
-          }
-
           return Image.memory(
-            snap.data!.front,
-            fit: BoxFit.contain,
+            bytes,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
             gaplessPlayback: true,
           );
         },
-      ),
-    );
-  }
+      );
 
   Widget _buildDetailedBrowseGridTile(MediaItem item) {
-    final theme = Theme.of(context);
     final isSelected = _selectedIds.contains(item.id);
-    final isBrowseSelected = _detailedBrowseSelectedItem?.id == item.id;
+    final isBrowseSelected =
+        _isWideLayout(context) && _detailedBrowseSelectedItem?.id == item.id;
 
     return ControllerFocusable(
       debugLabel: 'browse-grid-${item.id}',
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(Corner.x8),
       onLongPress: () {
         if (!_selectMode) {
           _enterSelectMode(item);
@@ -708,43 +695,25 @@ extension _GalleryHomeView on _GalleryGridPageState {
         }
         await _openDetailFromHome(item);
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: isSelected || isBrowseSelected
-            ? const EdgeInsets.all(2)
-            : EdgeInsets.zero,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: isSelected || isBrowseSelected
-              ? Border.all(color: theme.colorScheme.primary, width: 2)
-              : null,
-          color: isSelected || isBrowseSelected
-              ? theme.colorScheme.primary.withValues(alpha: 0.04)
-              : Colors.transparent,
-        ),
-        child: Stack(
-          children: [
-            Positioned.fill(child: _buildDetailedBrowseThumb(item)),
-            if (isSelected)
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  padding: const EdgeInsets.all(8),
-                  alignment: Alignment.topRight,
-                  child: const Icon(
-                    Icons.check_circle,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                ),
-              ),
-          ],
-        ),
+      child: LibraryMediaCard(
+        title: _displayTitleForItem(item),
+        subtitle: _creditLine(item),
+        preview: _coverThumb(item),
+        selected: isSelected || isBrowseSelected,
+        showCheck: isSelected,
       ),
     );
+  }
+
+  /// 作者 and シリーズ, or the kind of file while neither is known.
+  String _creditLine(MediaItem item) {
+    final names = [
+      for (final category in [TagCategory.artist, TagCategory.series])
+        ..._homeSearchValuesForCategory(item, category).take(1),
+    ];
+    return names.isEmpty
+        ? ItemNameService.kindLabel(item)
+        : names.join(' · ');
   }
 
   int _detailedBrowseTotalPages() {
@@ -785,14 +754,14 @@ extension _GalleryHomeView on _GalleryGridPageState {
     final end = ((clamped + 1) * pageSize).clamp(0, _homeSearchResults.length);
     final pageItems = _detailedBrowsePagerItems(clamped, totalPages);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      padding: const EdgeInsets.fromLTRB(Space.x12, Space.x12, Space.x12, Space.x8),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final pager = Wrap(
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+            spacing: Space.x8,
+            runSpacing: Space.x8,
             children: [
               _buildDetailedBrowsePagerButton(
                 icon: Icons.chevron_left,
@@ -821,24 +790,18 @@ extension _GalleryHomeView on _GalleryGridPageState {
                     ? () => setState(() => _homeSearchPageIndex = clamped + 1)
                     : null,
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Text('$pageSize / ページ'),
+              Text(
+                '$pageSize / ページ',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           );
-          if (constraints.maxWidth < 640) {
+          if (constraints.maxWidth < Breakpoint.medium) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('$start-$end / ${_homeSearchResults.length}'),
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 pager,
               ],
             );
@@ -888,42 +851,23 @@ extension _GalleryHomeView on _GalleryGridPageState {
     required VoidCallback? onTap,
     bool selected = false,
   }) {
-    final theme = Theme.of(context);
-    final foreground = selected
-        ? theme.colorScheme.onPrimary
-        : theme.colorScheme.onSurface;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: selected
-            ? theme.colorScheme.primary
-            : theme.colorScheme.surfaceContainerHighest,
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Center(
-              child: icon == null
-                  ? Text(
-                      label!,
-                      style: TextStyle(
-                        color: onTap == null && !selected
-                            ? foreground.withValues(alpha: 0.38)
-                            : foreground,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    )
-                  : Icon(
-                      icon,
-                      color: onTap == null
-                          ? foreground.withValues(alpha: 0.38)
-                          : foreground,
-                    ),
-            ),
+    return Semantics(
+      selected: selected,
+      child: Tooltip(
+        message: tooltip,
+        child: TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            foregroundColor: context.colors.text,
+            backgroundColor: selected ? context.colors.selected : null,
+            disabledForegroundColor: selected
+                ? context.colors.primaryText
+                : null,
+            padding: const EdgeInsets.symmetric(horizontal: Space.x8),
           ),
+          child: icon == null
+              ? Text(label!)
+              : Icon(icon, size: IconSize.x24, semanticLabel: tooltip),
         ),
       ),
     );
@@ -934,7 +878,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
     if (item == null) {
       return const Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: EdgeInsets.all(Space.x24),
           child: Text('作品を選択すると詳細を表示します。'),
         ),
       );
@@ -946,48 +890,64 @@ extension _GalleryHomeView on _GalleryGridPageState {
       child: SafeArea(
         left: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(context.pageMargin),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'アイテムの詳細',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  letterSpacing: 0.8,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Corner.x12),
+                child: AspectRatio(
+                  aspectRatio: coverAspect,
+                  child: _coverThumb(item, maxWidth: _heroThumbWidth),
                 ),
               ),
-              const SizedBox(height: 12),
-              AspectRatio(
-                aspectRatio: 0.78,
-                child: _buildDetailedBrowseThumb(item),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.x16),
               Text(
                 _displayTitleForItem(item),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: theme.textTheme.titleLarge,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x16),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _openDetailFromHome(item),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('開く'),
+                    ),
+                  ),
+                  const SizedBox(width: Space.x8),
+                  IconButton.outlined(
+                    tooltip: _isFavoriteItem(item) ? 'お気に入り解除' : 'お気に入り',
+                    onPressed: () => _toggleFavorite(item),
+                    color: _isFavoriteItem(item) ? context.colors.rating : null,
+                    icon: Icon(
+                      _isFavoriteItem(item)
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.x16),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.x8,
+                runSpacing: Space.x8,
                 children: [
                   Chip(label: Text(ItemNameService.kindLabel(item))),
                   Chip(label: Text(_folderLabelForItem(item))),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: Space.x12),
               Text(
                 '更新 ${_formatDetailedBrowseDate(item.modified ?? _getUpdatedAt(item))}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               _buildDetailedBrowseCategorySearchButtons(
                 label: '作者',
                 searchKey: 'artist',
@@ -996,7 +956,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
                   TagCategory.artist,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: Space.x8),
               _buildDetailedBrowseCategorySearchButtons(
                 label: 'シリーズ',
                 searchKey: 'series',
@@ -1005,42 +965,26 @@ extension _GalleryHomeView on _GalleryGridPageState {
                   TagCategory.series,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x4),
               if (tags.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: Space.x8),
                 Text('タグ', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 6),
+                const SizedBox(height: Space.x8),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: Space.x8,
+                  runSpacing: Space.x8,
                   children: [
                     for (final tag in tags.take(4)) Chip(label: Text(tag)),
                     if (tags.length > 4) Chip(label: Text('+${tags.length - 4}')),
                   ],
                 ),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x8),
               Text(
                 'フォルダ: ${_folderLabelForItem(item)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () => _openDetailFromHome(item),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('開く'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => _toggleFavorite(item),
-                icon: Icon(
-                  _isFavoriteItem(item)
-                      ? Icons.star_rounded
-                      : Icons.star_border_rounded,
-                ),
-                label: Text(_isFavoriteItem(item) ? 'お気に入り解除' : 'お気に入り'),
               ),
             ],
           ),
@@ -1059,14 +1003,14 @@ extension _GalleryHomeView on _GalleryGridPageState {
     }
 
     return Wrap(
-      spacing: 6,
-      runSpacing: 4,
+      spacing: Space.x8,
+      runSpacing: Space.x4,
       children: values
           .take(3)
           .map(
             (value) => OutlinedButton.icon(
               onPressed: () => _searchDetailedBrowseCategory(searchKey, value),
-              icon: const Icon(Icons.search, size: 16),
+              icon: const Icon(Icons.search, size: IconSize.x16),
               label: Text('$label: $value'),
             ),
           )
@@ -1090,168 +1034,61 @@ extension _GalleryHomeView on _GalleryGridPageState {
   }
 
   Widget _buildDetailedBrowseResultsBody() {
-    Widget headerCard() {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'PDF一覧',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+    final shelf = _homeDetailedBrowseMyListKind;
+    Widget header() => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_librarySearchVisible || _homeQuery.trim().isNotEmpty) ...[
+          _buildSharedHomeSearchField(includeAllWhenEmpty: true),
+          const SizedBox(height: Space.x12),
+        ],
+        ChipRow(
+          children: [
+            if (shelf != null)
+              InputChip(
+                label: Text(_shelfLabel(shelf)),
+                selected: true,
+                showCheckmark: false,
+                deleteButtonTooltipMessage: 'すべての作品を表示',
+                onDeleted: _openDetailedBrowsePage,
               ),
-              const SizedBox(height: 6),
-              Text(
-                _homeQuery.trim().isEmpty
-                    ? 'キーワードなしでも最近の項目を一覧できます。作家・シリーズ・タグ・お気に入り・評価で絞り込めます。'
-                    : '作家・シリーズ・タグ・お気に入り・評価を含む詳細カードで、PDF や画像を選びやすく表示します。',
+            ..._sortChips(
+              selected: _homeSearchSortMode,
+              rating: true,
+              onSelected: (mode) => unawaited(_applyDetailedBrowseSortMode(mode)),
+            ),
+            for (final rating in [5, 4, 3])
+              FilterChip(
+                label: Text('評価$rating'),
+                tooltip: '評価$ratingの作品だけを表示',
+                selected: _homeRatingFilter == rating,
+                onSelected: (on) =>
+                    unawaited(_applyDetailedBrowseRatingFilter(on ? rating : null)),
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 44,
-                child: _buildSharedHomeSearchField(includeAllWhenEmpty: true),
-              ),
-              const SizedBox(height: 10),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final dropdown = DropdownButton<_SortMode>(
-                    value: _homeSearchSortMode,
-                    items: const [
-                      DropdownMenuItem(
-                        value: _SortMode.updatedAt,
-                        child: Text('更新日'),
-                      ),
-                      DropdownMenuItem(
-                        value: _SortMode.addedAt,
-                        child: Text('追加日'),
-                      ),
-                      DropdownMenuItem(
-                        value: _SortMode.ratingHighFirst,
-                        child: Text('評価（高い順）'),
-                      ),
-                      DropdownMenuItem(
-                        value: _SortMode.name,
-                        child: Text('名前'),
-                      ),
-                      DropdownMenuItem(
-                        value: _SortMode.unreadFirst,
-                        child: Text('未読'),
-                      ),
-                      DropdownMenuItem(
-                        value: _SortMode.readFirst,
-                        child: Text('既読'),
-                      ),
-                      DropdownMenuItem(
-                        value: _SortMode.bookmarkedFirst,
-                        child: Text('しおり'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      unawaited(_applyDetailedBrowseSortMode(value));
-                    },
-                  );
-                  final columnsDropdown = DropdownButton<int>(
-                    value: _detailedBrowseCardColumns,
-                    items: const [
-                      DropdownMenuItem(value: 1, child: Text('1列')),
-                      DropdownMenuItem(value: 2, child: Text('2列')),
-                      DropdownMenuItem(value: 3, child: Text('3列')),
-                      DropdownMenuItem(value: 4, child: Text('4列')),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      _saveDetailedBrowseCardColumns(value);
-                    },
-                  );
-                  final ratingDropdown = DropdownButton<int?>(
-                    value: _homeRatingFilter,
-                    items: const [
-                      DropdownMenuItem<int?>(value: null, child: Text('すべて')),
-                      DropdownMenuItem<int?>(value: 5, child: Text('評価5')),
-                      DropdownMenuItem<int?>(value: 4, child: Text('評価4')),
-                      DropdownMenuItem<int?>(value: 3, child: Text('評価3')),
-                    ],
-                    onChanged: (value) {
-                      unawaited(_applyDetailedBrowseRatingFilter(value));
-                    },
-                  );
-
-                  if (constraints.maxWidth < 520) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('表示件数: ${_homeSearchResults.length} 件'),
-                        Row(
-                          children: [
-                            const Text('並び替え'),
-                            const SizedBox(width: 8),
-                            dropdown,
-                            const SizedBox(width: 16),
-                            const Text('列数'),
-                            const SizedBox(width: 8),
-                            columnsDropdown,
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            const Text('評価'),
-                            const SizedBox(width: 8),
-                            ratingDropdown,
-                          ],
-                        ),
-                      ],
-                    );
-                  }
-
-                  return Row(
-                    children: [
-                      Text('表示件数: ${_homeSearchResults.length} 件'),
-                      const Spacer(),
-                      const Text('並び替え'),
-                      const SizedBox(width: 8),
-                      dropdown,
-                      const SizedBox(width: 16),
-                      const Text('列数'),
-                      const SizedBox(width: 8),
-                      columnsDropdown,
-                      const SizedBox(width: 16),
-                      const Text('評価'),
-                      const SizedBox(width: 8),
-                      ratingDropdown,
-                    ],
-                  );
-                },
-              ),
-              if (_homeSearching) ...[
-                const SizedBox(height: 10),
-                const LinearProgressIndicator(),
-              ],
-            ],
-          ),
-      );
-    }
+          ],
+        ),
+        const SizedBox(height: Space.x8),
+        Text('${_homeSearchResults.length}件', style: context.text.bodySmall),
+        if (_homeSearching) ...[
+          const SizedBox(height: Space.x8),
+          const LinearProgressIndicator(),
+        ],
+      ],
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final crossAxisCount = _detailedBrowseCardColumns;
         final pageItems = _currentDetailedBrowsePageItems();
         final showPager = _homeSearchResults.length > _detailedBrowsePageSize();
-        final crossSpacing = constraints.maxWidth < 420 ? 4.0 : 8.0;
-        final mainSpacing = constraints.maxWidth < 420 ? 4.0 : 8.0;
-        final showDetailPane = constraints.maxWidth >= 1180;
+        // Same rule as the tap handler, which selects instead of opening.
+        final showDetailPane = _isWideLayout(context);
         final listWidth = showDetailPane
             ? constraints.maxWidth - SceneSpace.inspectorWidth
             : constraints.maxWidth;
-        final contentWidth = (listWidth - 24)
+        final sidePadding = context.pageInsets(listWidth).left;
+        final contentWidth = (listWidth - sidePadding * 2)
             .clamp(0.0, double.infinity)
             .toDouble();
-        final sidePadding = (listWidth - contentWidth) / 2;
-        final tileWidth =
-            (contentWidth - (crossSpacing * (crossAxisCount - 1))) /
-            crossAxisCount;
-        final tileHeight = tileWidth / 0.70;
-
         final browseContent = RefreshIndicator(
           onRefresh: _handlePullToRefresh,
           child: CustomScrollView(
@@ -1259,12 +1096,12 @@ extension _GalleryHomeView on _GalleryGridPageState {
             cacheExtent: 400,
             slivers: [
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(sidePadding, 12, sidePadding, 12),
-                sliver: SliverToBoxAdapter(child: headerCard()),
+                padding: EdgeInsets.fromLTRB(sidePadding, Space.x12, sidePadding, Space.x12),
+                sliver: SliverToBoxAdapter(child: header()),
               ),
               if (_homeSearchErrorMessage != null)
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, 12),
+                  padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, Space.x12),
                   sliver: SliverToBoxAdapter(
                     child: _buildErrorBody(
                       title: 'PDF一覧の読み込みに失敗しました',
@@ -1275,7 +1112,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
                 )
               else if (!_homeSearching && _homeSearchResults.isEmpty)
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, 12),
+                  padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, Space.x12),
                   sliver: SliverToBoxAdapter(
                     child: _buildEmptyBody(
                       title: '表示できる項目がありません',
@@ -1286,26 +1123,13 @@ extension _GalleryHomeView on _GalleryGridPageState {
                   ),
                 )
               else ...[
-                if (showPager)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      sidePadding,
-                      0,
-                      sidePadding,
-                      12,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: _buildDetailedBrowsePager(),
-                    ),
-                  ),
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, 12),
+                  padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, Space.x12),
                   sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      mainAxisSpacing: mainSpacing,
-                      crossAxisSpacing: crossSpacing,
-                      mainAxisExtent: tileHeight,
+                    gridDelegate: CoverTile.gridDelegate(
+                      context,
+                      contentWidth,
+                      columns: _detailedBrowseCardColumns,
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final item = pageItems[index];
@@ -1319,7 +1143,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
                       sidePadding,
                       0,
                       sidePadding,
-                      12,
+                      Space.x12,
                     ),
                     sliver: SliverToBoxAdapter(
                       child: _buildDetailedBrowsePager(),
@@ -1344,43 +1168,6 @@ extension _GalleryHomeView on _GalleryGridPageState {
         );
       },
     );
-  }
-
-  Widget _homeFavThumb(MediaItem item, {bool fill = false}) {
-    final thumb = ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: FutureBuilder<ThumbPair>(
-        future: _getMediaThumbPair(item),
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              alignment: Alignment.center,
-              child: const Icon(Icons.broken_image_outlined),
-            );
-          }
-          if (!snap.hasData) {
-            return Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              alignment: Alignment.center,
-              child: const CircularProgressIndicator(strokeWidth: 2),
-            );
-          }
-
-          return Image.memory(
-            snap.data!.front,
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
-          );
-        },
-      ),
-    );
-
-    if (fill) {
-      return thumb;
-    }
-
-    return AspectRatio(aspectRatio: 3 / 4, child: thumb);
   }
 
   bool _isFavoriteItem(MediaItem item) {
@@ -1687,73 +1474,6 @@ extension _GalleryHomeView on _GalleryGridPageState {
     });
   }
 
-  Widget _buildHomeSectionHeading(String title, String subtitle) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        if (subtitle.trim().isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: Colors.white70),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildHomeOverviewMetric({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: 148,
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, height: 1.6),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHomeShelfMetaLine(String label, String value) {
-    return Text(
-      '$label: $value',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: Theme.of(
-        context,
-      ).textTheme.bodySmall?.copyWith(color: Colors.white70),
-    );
-  }
-
   Widget _buildHomeShelfEmptyState({
     required IconData icon,
     required String title,
@@ -1761,26 +1481,26 @@ extension _GalleryHomeView on _GalleryGridPageState {
   }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(Space.x16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(Corner.x12),
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
       ),
       child: Row(
         children: [
-          Icon(icon, size: 28),
-          const SizedBox(width: 12),
+          Icon(icon, size: IconSize.x24),
+          const SizedBox(width: Space.x12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x4),
                 Text(
                   message,
                   style: Theme.of(
                     context,
-                  ).textTheme.bodySmall?.copyWith(color: Colors.white70),
+                  ).textTheme.bodySmall?.copyWith(color: context.colors.textSub),
                 ),
               ],
             ),
@@ -1793,107 +1513,69 @@ extension _GalleryHomeView on _GalleryGridPageState {
   Widget _buildHomeMediaShelfCard({
     required MediaItem item,
     required VoidCallback onTap,
-    String? badgeText,
-    IconData? badgeIcon,
-    Color? badgeBackgroundColor,
-    Color? badgeForegroundColor,
+    String? badge,
+    String? subtitle,
+    double? progress,
   }) {
-    final artist = _homeSearchPrimaryValueForCategory(
-      item,
-      TagCategory.artist,
-      maxValues: 1,
-      emptyLabel: '未設定',
-    );
-    final series = _homeSearchPrimaryValueForCategory(
-      item,
-      TagCategory.series,
-      maxValues: 1,
-      emptyLabel: '未設定',
-    );
     return SizedBox(
-      width: 210,
+      width: _homeShelfCardWidth,
       child: ControllerFocusable(
         debugLabel: 'home-shelf-${item.id}',
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Corner.x12),
         onPressed: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: LibraryMediaCard(
-                title: _displayTitleForItem(item),
-                subtitle: badgeText ?? ItemNameService.kindLabel(item),
-                preview: _homeFavThumb(item),
-                isFavorite: _isFavoriteItem(item),
-                onToggleFavorite: () => _toggleFavorite(item),
-                menu: IconButton(
-                  tooltip: '詳細を見る',
-                  icon: const Icon(Icons.info_outline),
-                  onPressed: () => _inspectLibraryItem(item),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildHomeShelfMetaLine('作者', artist),
-            const SizedBox(height: 4),
-            _buildHomeShelfMetaLine('シリーズ', series),
-          ],
+        child: LibraryMediaCard(
+          title: _displayTitleForItem(item),
+          subtitle: subtitle ?? _creditLine(item),
+          preview: _coverThumb(item),
+          badge: badge,
+          progress: progress,
+          isFavorite: _isFavoriteItem(item),
+          onToggleFavorite: () => _toggleFavorite(item),
+          menu: IconButton(
+            tooltip: '詳細を見る',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => _inspectLibraryItem(item),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildContinueReadingCard() {
-    final resume = _homeResumeCard;
-    if (resume == null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHomeSectionHeading('続きから読む', '前回見ていた PDF をそのページから開けます。'),
-              const SizedBox(height: 10),
-              _buildHomeShelfEmptyState(
-                icon: Icons.auto_stories_outlined,
-                title: '再開できる PDF がありません',
-                message: 'PDF を開いてページを進めると、ここから続きが再開できます。',
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
+  Widget _buildResumeHero(_HomeResumeCardData resume) {
     final item = resume.item;
     final progress = resume.progress;
-    final page = progress.currentPage;
-    final totalPages = progress.totalPages;
-    final pageText = totalPages != null ? 'p.$page / $totalPages' : 'p.$page';
-    final progressText = '${(progress.progress * 100).round()}%';
-    final artist = _homeSearchPrimaryValueForCategory(
-      item,
-      TagCategory.artist,
-      maxValues: 1,
-      emptyLabel: '未設定',
-    );
-    final series = _homeSearchPrimaryValueForCategory(
-      item,
-      TagCategory.series,
-      maxValues: 1,
-      emptyLabel: '未設定',
-    );
-
-    return ReadingResumeCard(
-      title: _displayTitleForItem(item),
-      preview: _homeFavThumb(item),
-      progress: progress.progress,
-      pageLabel: pageText,
-      description:
-          '$artist · $series\n前回閲覧 ${_formatHomeDateTime(progress.lastReadAt)} · $progressText',
-      onResume: () => _openDetailFromHome(item, initialPdfPage: page),
+    final total = progress.totalPages;
+    return ControllerFocusable(
+      debugLabel: 'home-resume',
+      descendantsAreFocusable: true,
+      borderRadius: BorderRadius.zero,
+      onPressed: () =>
+          _openDetailFromHome(item, initialPdfPage: progress.currentPage),
+      child: ResumeHero(
+        cover: _coverThumb(item, maxWidth: _heroThumbWidth),
+        backdrop: _coverThumb(item, backdrop: true),
+        title: _displayTitleForItem(item),
+        detail: [
+          _creditLine(item),
+          if (total != null) '全$totalページ',
+          '最終閲覧 ${_formatHomeDateTime(progress.lastReadAt)}',
+        ].join(' · '),
+        progress: progress.progress,
+        pageLabel: '${progress.currentPage}ページ',
+        onResume: () =>
+            _openDetailFromHome(item, initialPdfPage: progress.currentPage),
+      ),
     );
   }
+
+  String _shelfLabel(_HomeShelfKind kind) => switch (kind) {
+    _HomeShelfKind.recentAdded => '最近追加',
+    _HomeShelfKind.favorites => 'お気に入り',
+    _HomeShelfKind.rating => '評価$_homeRatingShelfRating',
+    _HomeShelfKind.unread => '未読',
+    _HomeShelfKind.bookmarks => 'しおり',
+    _HomeShelfKind.recentlyViewed => '最近閲覧',
+  };
 
   List<MediaItem> _homeMyListItems(_HomeShelfKind kind) {
     switch (kind) {
@@ -1918,58 +1600,20 @@ extension _GalleryHomeView on _GalleryGridPageState {
   ) {
     final activity = _homeRecentViewEntryForItem(item);
     final page = activity?.currentPage;
-    final pageText = page == null
-        ? null
-        : activity?.totalPages == null
-        ? 'p.$page'
-        : 'p.$page / ${activity!.totalPages}';
-    final scheme = Theme.of(context).colorScheme;
-    String? badgeText;
-    IconData? badgeIcon;
-    Color? badgeBackgroundColor;
-    Color? badgeForegroundColor;
-
-    switch (kind) {
-      case _HomeShelfKind.favorites:
-        badgeText = 'お気に入り';
-        badgeIcon = Icons.star_rounded;
-        badgeBackgroundColor = scheme.primaryContainer;
-        badgeForegroundColor = scheme.onPrimaryContainer;
-        break;
-      case _HomeShelfKind.unread:
-        badgeText = '未読';
-        badgeIcon = Icons.mark_email_unread_outlined;
-        badgeBackgroundColor = scheme.tertiaryContainer;
-        badgeForegroundColor = scheme.onTertiaryContainer;
-        break;
-      case _HomeShelfKind.bookmarks:
-        badgeText = pageText ?? 'しおり';
-        badgeIcon = Icons.bookmark;
-        badgeBackgroundColor = scheme.primaryContainer;
-        badgeForegroundColor = scheme.onPrimaryContainer;
-        break;
-      case _HomeShelfKind.recentlyViewed:
-        badgeText = pageText;
-        badgeIcon = pageText == null ? null : Icons.auto_stories_outlined;
-        badgeBackgroundColor = scheme.secondaryContainer;
-        badgeForegroundColor = scheme.onSecondaryContainer;
-        break;
-      case _HomeShelfKind.rating:
-        badgeText = '評価$_homeRatingShelfRating';
-        badgeIcon = Icons.star_rounded;
-        badgeBackgroundColor = scheme.secondaryContainer;
-        badgeForegroundColor = scheme.onSecondaryContainer;
-        break;
-      case _HomeShelfKind.recentAdded:
-        break;
-    }
-
+    final reading =
+        kind == _HomeShelfKind.bookmarks ||
+        kind == _HomeShelfKind.recentlyViewed;
+    final total = activity?.totalPages;
     return _buildHomeMediaShelfCard(
       item: item,
-      badgeText: badgeText,
-      badgeIcon: badgeIcon,
-      badgeBackgroundColor: badgeBackgroundColor,
-      badgeForegroundColor: badgeForegroundColor,
+      badge: switch (kind) {
+        _HomeShelfKind.unread || _HomeShelfKind.rating => _shelfLabel(kind),
+        _ => null,
+      },
+      subtitle: reading && page != null
+          ? '$page${total == null ? '' : ' / $total'}ページ'
+          : null,
+      progress: reading ? activity?.progress : null,
       onTap: () => _openDetailFromHome(
         item,
         initialPdfPage:
@@ -1991,21 +1635,14 @@ extension _GalleryHomeView on _GalleryGridPageState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SceneSectionHeader(
-          title: title,
-          trailing: items.isEmpty
+        SectionTitle(
+          title,
+          onShowAll: items.isEmpty
               ? null
-              : TextButton.icon(
-                  onPressed: () => _openDetailedBrowsePage(myListKind: kind),
-                  icon: const Icon(Icons.arrow_forward, size: 18),
-                  label: const Text('すべて表示'),
-                ),
+              : () => _openDetailedBrowsePage(myListKind: kind),
         ),
         if (_homeShowcaseLoading && items.isEmpty)
-          const SizedBox(
-            height: 180,
-            child: Center(child: CircularProgressIndicator()),
-          )
+          const SkeletonGrid(count: 4, label: 'ホームを読み込み中')
         else if (items.isEmpty)
           _buildHomeShelfEmptyState(
             icon: Icons.collections_bookmark_outlined,
@@ -2014,154 +1651,14 @@ extension _GalleryHomeView on _GalleryGridPageState {
           )
         else
           SizedBox(
-            height: 440,
+            height:
+                CoverTile.heightOf(context, _homeShelfCardWidth) + Space.x16,
             child: _HomeShelfScroller(
               itemCount: items.length,
               itemBuilder: (context, index) => _buildHomeMyListItem(items[index], kind),
             ),
           ),
       ],
-    );
-  }
-
-  Widget _buildHomeSearchResultCard(MediaItem item) {
-    final artist = _homeSearchPrimaryValueForCategory(
-      item,
-      TagCategory.artist,
-      maxValues: 1,
-      emptyLabel: '未設定',
-    );
-    final series = _homeSearchPrimaryValueForCategory(
-      item,
-      TagCategory.series,
-      maxValues: 1,
-      emptyLabel: '未設定',
-    );
-    return ControllerFocusable(
-      debugLabel: 'home-search-${item.id}',
-      borderRadius: BorderRadius.circular(14),
-      onPressed: () => _openDetailFromHome(item),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 760;
-              final thumbWidth = narrow ? 224.0 : 264.0;
-              final thumbHeight = thumbWidth * 4 / 3;
-              final thumb = SizedBox(
-                width: thumbWidth,
-                height: thumbHeight,
-                child: _homeFavThumb(item, fill: true),
-              );
-              final details = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _displayTitleForItem(item),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildHomeShelfMetaLine('作者', artist),
-                  const SizedBox(height: 4),
-                  _buildHomeShelfMetaLine('シリーズ', series),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => _openDetailFromHome(item),
-                    icon: const Icon(Icons.open_in_new_rounded),
-                    label: const Text('開く'),
-                  ),
-                ],
-              );
-
-              if (narrow) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [thumb, const SizedBox(height: 12), details],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  thumb,
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: SizedBox(
-                      height: thumbHeight,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: details,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHomeSearchResultPager({
-    required int currentPage,
-    required int totalPages,
-  }) {
-    final pages = _detailedBrowsePagerItems(currentPage, totalPages);
-    final pager = Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        _buildDetailedBrowsePagerButton(
-          icon: Icons.chevron_left,
-          tooltip: '前の候補',
-          onTap: currentPage > 0
-              ? () => setState(() => _homeSearchPageIndex = currentPage - 1)
-              : null,
-        ),
-        for (final page in pages)
-          page == null
-              ? const SizedBox(width: 32, child: Center(child: Text('…')))
-              : _buildDetailedBrowsePagerButton(
-                  label: '${page + 1}',
-                  selected: page == currentPage,
-                  tooltip: '${page + 1} 件目',
-                  onTap: page == currentPage
-                      ? null
-                      : () => setState(() => _homeSearchPageIndex = page),
-                ),
-        _buildDetailedBrowsePagerButton(
-          icon: Icons.chevron_right,
-          tooltip: '次の候補',
-          onTap: currentPage < totalPages - 1
-              ? () => setState(() => _homeSearchPageIndex = currentPage + 1)
-              : null,
-        ),
-      ],
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final label = Text('${currentPage + 1} / $totalPages 件');
-          if (constraints.maxWidth < 640) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [label, const SizedBox(height: 8), pager],
-            );
-          }
-          return Row(children: [label, const Spacer(), pager]);
-        },
-      ),
     );
   }
 
@@ -2183,183 +1680,126 @@ extension _GalleryHomeView on _GalleryGridPageState {
       );
     }
 
-    final documentCount =
-        _homeAllItemsByShelfKind[_HomeShelfKind.recentAdded]?.length ?? 0;
-    final searchResultCount = _homeSearchResults.length;
-    final searchResultPage = searchResultCount == 0
-        ? 0
-        : _homeSearchPageIndex.clamp(0, searchResultCount - 1).toInt();
-    final searchResult = searchResultCount == 0
-        ? null
-        : _homeSearchResults[searchResultPage];
-    return RefreshIndicator(
-      onRefresh: _handlePullToRefresh,
-      child: ListView(
-        physics: _refreshScrollPhysics,
-        padding: EdgeInsets.all(
-          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
-        ),
-        children: [
-          Text('ホーム', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: SceneSpace.x3),
-          SizedBox(
-            height: 48,
-            child: _buildSharedHomeSearchField(
-              includeAllWhenEmpty: false,
-              hintText: 'ライブラリを検索',
-            ),
-          ),
-          if (_homeSearching)
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: LinearProgressIndicator(),
-            )
-          else if (_homeSearchErrorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Text(
-                _homeSearchErrorMessage!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            )
-          else if (_homeQuery.trim().isNotEmpty) ...[
-            const SizedBox(height: SceneSpace.x4),
-            Row(
+    final resume = _homeResumeCard;
+    final shelves = <Widget>[
+      if (_foldersRaw.isEmpty && !_homeShowcaseLoading)
+        Card(
+          child: Padding(
+            padding: EdgeInsets.all(context.cardPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    '検索結果 ${_homeSearchResults.length}件',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+                Text(
+                  '最初の作品を追加しましょう',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-                TextButton(
-                  onPressed: _openDetailedBrowsePage,
-                  child: const Text('一覧で開く'),
+                const SizedBox(height: Space.x8),
+                const Text('フォルダを登録すると、最近追加した作品や読書の続きがここに並びます。'),
+                const SizedBox(height: Space.x16),
+                FilledButton.icon(
+                  onPressed: _addFolder,
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  label: Text(_primaryAddActionLabel),
                 ),
               ],
             ),
-            const Divider(),
-            if (searchResult == null)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Text('一致する作品はありません。'),
-              )
-            else ...[
-              _buildHomeSearchResultPager(
-                currentPage: searchResultPage,
-                totalPages: searchResultCount,
-              ),
-              _buildHomeSearchResultCard(searchResult),
-            ],
-          ],
-          const SizedBox(height: SceneSpace.x6),
-          if (_homeResumeCard != null) ...[
-            _buildContinueReadingCard(),
-            const SizedBox(height: SceneSpace.x8),
-          ],
-          if (_foldersRaw.isEmpty && !_homeShowcaseLoading)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
+          ),
+        ),
+      for (final (kind, show) in [
+        (_HomeShelfKind.recentlyViewed, _homeRecentViewedItems.isNotEmpty),
+        (
+          _HomeShelfKind.recentAdded,
+          _homeRecentAddedItems.isNotEmpty || _homeShowcaseLoading,
+        ),
+        (_HomeShelfKind.unread, _homeUnreadItems.isNotEmpty),
+        (_HomeShelfKind.favorites, _homeFavoriteShowcaseItems.isNotEmpty),
+      ])
+        if (show) _buildHomeShelfSection(title: _shelfLabel(kind), kind: kind),
+      _buildPdfRangeBookmarkShelf(),
+    ];
+    return RefreshIndicator(
+      onRefresh: _handlePullToRefresh,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final insets = context.pageInsets(constraints.maxWidth);
+          return ListView(
+            physics: _refreshScrollPhysics,
+            padding: EdgeInsets.only(bottom: insets.bottom),
+            children: [
+              if (_librarySearchVisible || _homeQuery.trim().isNotEmpty)
+                Padding(
+                  padding: insets,
+                  child: _buildHomeSearch(),
+                ),
+              if (resume != null) _buildResumeHero(resume),
+              Padding(
+                padding: EdgeInsets.only(
+                  left: insets.left,
+                  right: insets.right,
+                  top: Space.x16,
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '最初の作品を追加しましょう',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('フォルダを登録すると、最近追加した作品や読書の続きがここに並びます。'),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: _addFolder,
-                      icon: const Icon(Icons.create_new_folder_outlined),
-                      label: Text(_primaryAddActionLabel),
-                    ),
+                    for (final (index, shelf) in shelves.indexed) ...[
+                      if (index > 0) const SizedBox(height: Space.x24),
+                      shelf,
+                    ],
                   ],
                 ),
               ),
-            ),
-          if (_homeRecentViewedItems.isNotEmpty) ...[
-            _buildHomeShelfSection(
-              title: '最近閲覧',
-              kind: _HomeShelfKind.recentlyViewed,
-            ),
-            const SizedBox(height: SceneSpace.x8),
-          ],
-          if (_homeRecentAddedItems.isNotEmpty || _homeShowcaseLoading) ...[
-            _buildHomeShelfSection(
-              title: '最近追加',
-              kind: _HomeShelfKind.recentAdded,
-            ),
-            const SizedBox(height: SceneSpace.x8),
-          ],
-          if (_homeFavoriteShowcaseItems.isNotEmpty) ...[
-            _buildHomeShelfSection(
-              title: 'お気に入り',
-              kind: _HomeShelfKind.favorites,
-            ),
-            const SizedBox(height: SceneSpace.x8),
-          ],
-          _buildPdfRangeBookmarkShelf(),
-          SceneSectionHeader(title: 'ライブラリ'),
-          Wrap(
-            spacing: SceneSpace.x6,
-            runSpacing: SceneSpace.x3,
-            children: [
-              _buildHomeOverviewMetric(
-                icon: Icons.description_outlined,
-                label: 'ドキュメント',
-                value: '$documentCount',
-              ),
-              _buildHomeOverviewMetric(
-                icon: Icons.folder_outlined,
-                label: '登録フォルダ',
-                value: '${_foldersRaw.length}',
-              ),
-              _buildHomeOverviewMetric(
-                icon: Icons.star_outline,
-                label: 'お気に入り',
-                value: '${_homeFavoriteShowcaseItems.length}',
-              ),
-              _buildHomeOverviewMetric(
-                icon: Icons.schedule_outlined,
-                label: '最近追加',
-                value: '${_homeRecentAddedItems.length}',
-              ),
             ],
-          ),
-          if (Platform.isWindows) ...[
-            const SizedBox(height: 24),
-            Card(
-              child: ExpansionTile(
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('AI画像を生成'),
-                subtitle: const Text('このPCの生成環境を使う'),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'このPCのComfyUIで生成し、完成画像をホストへ自動送信します。閲覧はメニューの「生成画像」から。',
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _startingLocalGeneration
-                        ? null
-                        : _openLocalGeneration,
-                    icon: const Icon(Icons.auto_awesome),
-                    label: Text(
-                      _startingLocalGeneration ? '生成環境を準備中…' : 'このPCで画像を生成',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
+          );
+        },
       ),
     );
   }
+
+  Widget _buildHomeSearch() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _buildSharedHomeSearchField(
+        includeAllWhenEmpty: false,
+        hintText: 'ライブラリを検索',
+      ),
+      if (_homeSearching)
+        const Padding(
+          padding: EdgeInsets.only(top: Space.x12),
+          child: LinearProgressIndicator(),
+        )
+      else if (_homeSearchErrorMessage != null)
+        Padding(
+          padding: const EdgeInsets.only(top: Space.x16),
+          child: Text(
+            _homeSearchErrorMessage!,
+            style: TextStyle(color: context.colors.danger),
+          ),
+        )
+      else if (_homeQuery.trim().isNotEmpty) ...[
+        const SizedBox(height: Space.x8),
+        SectionTitle(
+          '検索結果 ${_homeSearchResults.length}件',
+          onShowAll: _homeSearchResults.isEmpty
+              ? null
+              : _openDetailedBrowsePage,
+        ),
+        if (_homeSearchResults.isEmpty)
+          const Text('一致する作品はありません。')
+        else
+          SizedBox(
+            height:
+                CoverTile.heightOf(context, _homeShelfCardWidth) + Space.x16,
+            child: _HomeShelfScroller(
+              itemCount: _homeSearchResults.length,
+              itemBuilder: (context, index) => _buildHomeMediaShelfCard(
+                item: _homeSearchResults[index],
+                onTap: () => _openDetailFromHome(_homeSearchResults[index]),
+              ),
+            ),
+          ),
+      ],
+    ],
+  );
 
   Widget _buildHomeBody() => _buildRedesignedHomeBody();
 
@@ -2445,7 +1885,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('フォルダの読み込みに失敗しました: $error')));
+        ).showSnackBar(errorSnackBar('フォルダの読み込みに失敗しました: $error'));
         return;
       }
     }
@@ -2462,7 +1902,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('フォルダ内容の再取得に失敗しました: $error')));
+        ).showSnackBar(errorSnackBar('フォルダ内容の再取得に失敗しました: $error'));
         return;
       }
     }
@@ -2470,7 +1910,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
     if (idx < 0) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ファイルが見つかりません。移動または削除された可能性があります。')),
+        errorSnackBar('ファイルが見つかりません。移動または削除された可能性があります。'),
       );
       return;
     }
@@ -2542,7 +1982,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
         if (!readerContext.mounted) return;
         if (item == null) {
           ScaffoldMessenger.of(readerContext).showSnackBar(
-            const SnackBar(content: Text('元の作品が見つかりません')),
+            errorSnackBar('元の作品が見つかりません'),
           );
           return;
         }
@@ -2567,7 +2007,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
     final tagService = widget.tagService;
     return PdfRangeBookmarkShelf(
       scope: (tagService.settings, _homeShowcaseLoadVersion, _rangeBookmarkShelfRevision),
-      height: 395,
+      height: CoverTile.heightOf(context, _homeShelfCardWidth),
       load: () async => (await tagService.pdfRangeBookmarks()).list(),
       onOpenList: _openPdfRangeBookmarks,
       itemBuilder: (context, bookmark) {
@@ -2576,10 +2016,10 @@ extension _GalleryHomeView on _GalleryGridPageState {
           if (context.mounted) await _openNativeBookmark(context, store, bookmark);
         }
         return SizedBox(
-          width: 210,
+          width: _homeShelfCardWidth,
           child: ControllerFocusable(
             debugLabel: 'range-bookmark-${bookmark.key}',
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Corner.x12),
             onPressed: open,
             child: LibraryMediaCard(
               title: bookmark.title,
@@ -2614,7 +2054,7 @@ extension _GalleryHomeView on _GalleryGridPageState {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('範囲ブックマーク一覧を開けませんでした')),
+        errorSnackBar('範囲ブックマーク一覧を開けませんでした'),
       );
     }
   }
