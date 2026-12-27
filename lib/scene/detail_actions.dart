@@ -265,15 +265,29 @@ extension _DetailActions on _ImageDetailPageState {
     }
   }
 
+  /// False while the page count is unknown: the page and the total are then
+  /// placeholders (1 / 1) that must not replace the saved position.
+  bool get _hasKnownReadingPosition =>
+      _resolvedPdfPageCount != null ||
+      (_hasMovedPdfPageSinceLoad && _totalPages > 1);
+
   Future<void> _toggleBookmark() async {
     if (!_isPdf) return;
+    final item = _item;
     final next = !_isBookmarked;
     setState(() => _isBookmarked = next);
     try {
+      var page = _page;
+      int? totalPages = _totalPages;
+      if (!_hasKnownReadingPosition) {
+        final saved = await _readingProgressService.fetchProgressForItem(item);
+        page = saved?.currentPage ?? 1;
+        totalPages = saved?.totalPages;
+      }
       await _readingProgressService.saveProgressForItem(
-        _item,
-        currentPage: _page < 1 ? 1 : _page,
-        totalPages: _totalPages > 0 ? _totalPages : null,
+        item,
+        currentPage: page < 1 ? 1 : page,
+        totalPages: totalPages != null && totalPages > 0 ? totalPages : null,
         isBookmarked: next,
       );
       _itemChanged = true;
@@ -367,6 +381,9 @@ extension _DetailActions on _ImageDetailPageState {
   Future<void> _persistCurrentActivity({bool force = false}) async {
     final item = _item;
     if (item.kind != MediaKind.pdf || widget.rangeBookmark != null) {
+      return;
+    }
+    if (!_hasKnownReadingPosition) {
       return;
     }
     if (!force && !_canPersistReadingProgress && !_hasMovedPdfPageSinceLoad) {
